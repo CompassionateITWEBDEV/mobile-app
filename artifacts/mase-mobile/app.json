@@ -1,14 +1,15 @@
 {
   "expo": {
-    "name": "MASE Mobile",
-    "slug": "mase-mobile",
+    "name": "MASE APP",
+    "slug": "maseapp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mase-mobile",
+    "scheme": "maseapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.maseapp.app"
     },
     "android": {
       "permissions": [
@@ -17,7 +18,8 @@
         "ACCESS_FINE_LOCATION",
         "POST_NOTIFICATIONS",
         "USE_BIOMETRIC"
-      ]
+      ],
+      "package": "com.maseapp.app"
     },
     "web": {
       "favicon": "./assets/images/icon.png"
