@@ -1,0 +1,74 @@
+import { Feather } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React from 'react';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { useColors } from '@/hooks/useColors';
+import { ActionButton, BrandMark, DevBanner, ScreenHeader, ScreenShell } from '@/components/mase-ui';
+import { config } from '@/config/env';
+import { useApp } from '@/store/AppContext';
+
+export default function ProfileScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const { role, profile, setRole } = useApp();
+  const isStaff = role === 'staff';
+
+  const switchRole = async () => {
+    const nextRole = isStaff ? 'patient' : 'staff';
+    await setRole(nextRole);
+    Alert.alert('Development role changed', `You are now previewing the ${nextRole} experience.`);
+  };
+
+  const signOut = async () => {
+    if (Platform.OS !== 'web') await SecureStore.setItemAsync('mase-session-state', 'signed-out');
+    Alert.alert('Session ended', 'Your secure session has been cleared from this device.');
+  };
+
+  return (
+    <ScreenShell contentStyle={styles.content}>
+      {config.isMockMode ? <DevBanner /> : null}
+      <ScreenHeader title="Profile" subtitle="Your MASE Mobile session and preferences." />
+      <View style={[styles.profileCard, { backgroundColor: colors.navy }]}>
+        <BrandMark size={52} />
+        <View style={styles.profileCopy}>
+          <Text style={[styles.profileName, { color: colors.card }]}>{profile.firstName}</Text>
+          <Text style={[styles.profileOrg, { color: colors.accent }]}>{profile.organizationLabel}</Text>
+        </View>
+        <Text style={[styles.roleLabel, { color: colors.accent }]}>{role.toUpperCase()}</Text>
+      </View>
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Security</Text>
+        <View style={[styles.setting, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="lock" size={18} color={colors.primary} /><Text style={[styles.settingText, { color: colors.foreground }]}>Secure session storage</Text><Text style={[styles.settingValue, { color: colors.success }]}>Active</Text></View>
+        <View style={[styles.setting, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="shield" size={18} color={colors.primary} /><Text style={[styles.settingText, { color: colors.foreground }]}>MASE authorization</Text><Text style={[styles.settingValue, { color: colors.success }]}>Server-led</Text></View>
+      </View>
+      {config.isMockMode ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Preview tools</Text>
+          <Text style={[styles.sectionBody, { color: colors.mutedForeground }]}>This switch only previews role-based screens. A live MASE session always supplies the role and permissions.</Text>
+          <ActionButton label={`Preview as ${isStaff ? 'patient' : 'staff'}`} icon="repeat" variant="secondary" onPress={() => void switchRole()} />
+        </View>
+      ) : null}
+      <ActionButton label="Sign out" icon="log-out" variant="outline" onPress={() => void signOut()} />
+      <Text style={[styles.version, { color: colors.mutedForeground }]}>MASE Mobile · Secure companion · {config.environment}</Text>
+      <Text style={[styles.link, { color: colors.primary }]} onPress={() => router.push('/notifications')}>Review notifications</Text>
+    </ScreenShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { gap: 20 },
+  profileCard: { padding: 20, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  profileCopy: { flex: 1, gap: 4 },
+  profileName: { fontFamily: 'Inter_700Bold', fontSize: 21 },
+  profileOrg: { fontFamily: 'Inter_400Regular', fontSize: 13 },
+  roleLabel: { fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.1 },
+  section: { gap: 10 },
+  sectionTitle: { fontFamily: 'Inter_700Bold', fontSize: 16 },
+  sectionBody: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
+  setting: { minHeight: 54, borderRadius: 16, borderWidth: 1, paddingHorizontal: 15, gap: 11, flexDirection: 'row', alignItems: 'center' },
+  settingText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13 },
+  settingValue: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  version: { textAlign: 'center', fontFamily: 'Inter_400Regular', fontSize: 11 },
+  link: { textAlign: 'center', fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+});

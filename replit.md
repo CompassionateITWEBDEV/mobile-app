@@ -1,10 +1,12 @@
-# [Project name]
+# MASE Mobile
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+MASE Mobile is an Android-first Expo companion that securely bridges patients and authorized staff to the existing MASE Behavioral Health OS.
 
 ## Run & Operate
 
 - `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/mase-mobile run dev` — run the Expo mobile preview
+- `pnpm --filter @workspace/mase-mobile run typecheck` — typecheck the mobile app
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
@@ -22,23 +24,32 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/mase-mobile/app/` — Expo Router screens for patient and staff flows
+- `artifacts/mase-mobile/components/mase-ui.tsx` — shared mobile UI primitives
+- `artifacts/mase-mobile/store/AppContext.tsx` — hydrated role, MASE state, and local preview state
+- `artifacts/mase-mobile/services/maseApi.ts` — typed MASE API boundary and isolated development mock adapter
+- `artifacts/mase-mobile/config/env.ts` — mock/live mode and API base URL configuration
+- `artifacts/mase-mobile/README.md` — Android testing, development build, and required MASE contracts
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- MASE remains authoritative: the mobile client captures evidence and submits actions; it does not determine medication, role, or clinical eligibility.
+- Mock mode is explicit and visible; it activates only without a configured MASE base URL unless explicitly disabled.
+- Native-sensitive workflows use Expo-compatible capabilities now and keep BLE behind an adapter boundary for a future Expo Development Build.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+Patients can check in, see appointment status, complete server-authorized take-home verification, launch existing telehealth, message the care team, and review notifications. Authorized staff can manage field visits and connect smart glasses through the companion bridge.
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Keep the app Android-first and iOS-compatible.
+- Never turn this companion into a second EMR, telehealth platform, or wearable backend.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Expo Go is sufficient for JavaScript and camera/location/biometric previews; BLE pairing requires an Expo Development Build.
+- Never place production credentials or PHI in mock data, logs, or `.env.example`.
 
 ## Pointers
 

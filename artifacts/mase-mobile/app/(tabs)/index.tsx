@@ -1,0 +1,105 @@
+import { Feather } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useColors } from '@/hooks/useColors';
+import { ActionButton, BrandMark, DevBanner, FeatureCard, NoticeCard, ScreenShell, ScreenHeader, StatusPill } from '@/components/mase-ui';
+import { isDevelopmentMockMode, useApp } from '@/store/AppContext';
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const colors = useColors();
+  const { role, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, isRefreshing, refreshData, lastError } = useApp();
+  const isStaff = role === 'staff';
+
+  return (
+    <ScreenShell contentStyle={styles.content}>
+      {isDevelopmentMockMode ? <DevBanner /> : null}
+      <View style={styles.topRow}>
+        <View style={styles.greeting}>
+          <Text style={[styles.welcome, { color: colors.mutedForeground }]}>{isStaff ? 'Good morning' : 'Welcome back'}</Text>
+          <Text style={[styles.name, { color: colors.foreground }]}>{profile.firstName}</Text>
+        </View>
+        <BrandMark />
+      </View>
+      {lastError ? <NoticeCard icon="wifi-off" title="MASE connection unavailable" body={lastError} tone="warning" /> : null}
+      {isStaff ? (
+        <StaffHome router={router} fieldVisitCount={fieldVisits.length} deviceCount={devices.length} colors={colors} />
+      ) : (
+        <PatientHome router={router} appointment={appointment} checkInStatus={checkInStatus} takeHomeAvailable={Boolean(takeHomeEvent)} colors={colors} />
+      )}
+      <ActionButton label="Refresh MASE data" icon="refresh-cw" variant="outline" loading={isRefreshing} onPress={() => void refreshData()} />
+      <Text style={[styles.footerNote, { color: colors.mutedForeground }]}>
+        {isStaff ? 'Only features authorized by MASE are shown.' : 'Your care team and MASE remain the source of truth.'}
+      </Text>
+    </ScreenShell>
+  );
+}
+
+function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, colors }: { router: ReturnType<typeof useRouter>; appointment: ReturnType<typeof useApp>['appointment']; checkInStatus: ReturnType<typeof useApp>['checkInStatus']; takeHomeAvailable: boolean; colors: ReturnType<typeof useColors> }) {
+  return (
+    <>
+      <ScreenHeader eyebrow="Patient companion" title="Your care, connected." subtitle="The essentials for today, kept simple." />
+      <View style={[styles.appointmentCard, { backgroundColor: colors.navy }]}>
+        <View style={styles.appointmentTop}>
+          <Text style={[styles.overline, { color: colors.accent }]}>NEXT APPOINTMENT</Text>
+          <StatusPill label={checkInStatus} tone={checkInStatus === 'Not Checked In' ? 'warning' : 'success'} />
+        </View>
+        {appointment ? (
+          <>
+            <Text style={[styles.appointmentTitle, { color: colors.card }]}>{appointment.title}</Text>
+            <View style={styles.appointmentMeta}>
+              <Feather name="calendar" size={15} color={colors.accent} />
+              <Text style={[styles.appointmentMetaText, { color: colors.accent }]}>{appointment.dateLabel} · {appointment.timeLabel}</Text>
+              <Feather name="map-pin" size={15} color={colors.accent} />
+              <Text style={[styles.appointmentMetaText, { color: colors.accent }]}>{appointment.locationLabel}</Text>
+            </View>
+          </>
+        ) : <Text style={[styles.appointmentTitle, { color: colors.card }]}>No appointment scheduled</Text>}
+      </View>
+      <View style={styles.featureStack}>
+        <FeatureCard icon="check-circle" title="Check in" description="Let your care team know you’ve arrived." tint="primary" onPress={() => router.push('/check-in')} badge={checkInStatus === 'Not Checked In' ? 'Ready' : 'Checked in'} />
+        <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} />
+        <FeatureCard icon="video" title="Telehealth" description="Join an authorized MASE visit." tint="navy" onPress={() => router.push('/telehealth')} />
+      </View>
+    </>
+  );
+}
+
+function StaffHome({ router, fieldVisitCount, deviceCount, colors }: { router: ReturnType<typeof useRouter>; fieldVisitCount: number; deviceCount: number; colors: ReturnType<typeof useColors> }) {
+  return (
+    <>
+      <ScreenHeader eyebrow="Staff companion" title="Ready when you are." subtitle="A focused bridge to the MASE workflows you’re authorized to use." />
+      <View style={[styles.staffHero, { backgroundColor: colors.secondary }]}>
+        <View style={[styles.staffHeroIcon, { backgroundColor: colors.primary }]}><Feather name="shield" size={22} color={colors.primaryForeground} /></View>
+        <View style={styles.staffHeroCopy}><Text style={[styles.staffHeroTitle, { color: colors.foreground }]}>MASE access is active</Text><Text style={[styles.staffHeroBody, { color: colors.mutedForeground }]}>Permissions are supplied by your organization.</Text></View>
+      </View>
+      <View style={styles.featureStack}>
+        <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} />
+        <FeatureCard icon="radio" title="Smart glasses" description={`${deviceCount} authorized wearable${deviceCount === 1 ? '' : 's'} nearby.`} tint="navy" onPress={() => router.push('/devices')} />
+        <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} />
+      </View>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { gap: 18 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  greeting: { gap: 2 },
+  welcome: { fontSize: 14, fontFamily: 'Inter_500Medium' },
+  name: { fontSize: 24, fontFamily: 'Inter_700Bold' },
+  appointmentCard: { borderRadius: 24, padding: 20, gap: 15 },
+  appointmentTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  overline: { fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 },
+  appointmentTitle: { fontSize: 22, fontFamily: 'Inter_700Bold' },
+  appointmentMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
+  appointmentMetaText: { fontSize: 12, fontFamily: 'Inter_500Medium', marginRight: 4 },
+  featureStack: { gap: 11 },
+  staffHero: { borderRadius: 24, padding: 18, flexDirection: 'row', gap: 14, alignItems: 'center' },
+  staffHeroIcon: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  staffHeroCopy: { flex: 1, gap: 3 },
+  staffHeroTitle: { fontFamily: 'Inter_700Bold', fontSize: 16 },
+  staffHeroBody: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
+  footerNote: { textAlign: 'center', fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular', paddingHorizontal: 18 },
+});

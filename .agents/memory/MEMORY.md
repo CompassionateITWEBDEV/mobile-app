@@ -1,0 +1,1 @@
+- [MASE Mobile boundaries](mase-mobile-decisions.md) — companion-only architecture; MASE owns all authorization and clinical truth.

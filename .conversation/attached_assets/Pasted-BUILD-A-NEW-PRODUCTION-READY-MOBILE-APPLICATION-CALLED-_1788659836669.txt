@@ -1,0 +1,666 @@
+BUILD A NEW PRODUCTION-READY MOBILE APPLICATION CALLED:
+
+MASE Mobile
+Mobile Access • Care • Connection
+
+IMPORTANT:
+This must be a REAL cross-platform MOBILE APPLICATION, not a responsive website.
+
+TECHNOLOGY:
+- React Native
+- Expo
+- TypeScript
+- Android-first development
+- iOS-compatible from the same codebase
+- Expo Router
+- Secure mobile authentication
+- Push notifications
+- Camera/QR/barcode support
+- Bluetooth/BLE capability for smart glasses
+- Location/geofencing capability
+- Biometric/camera capability
+- Deep linking
+- Secure API client
+
+I am currently developing on Windows and need to be able to test the Android application without requiring Xcode or a Mac.
+
+DO NOT create another EMR.
+DO NOT duplicate MASE's existing database or clinical systems.
+
+This application is a secure MOBILE COMPANION / BRIDGE into the existing MASE Behavioral Health OS.
+
+The existing MASE backend must remain the source of truth.
+
+Create a clean API service layer so this application can be connected to the existing MASE Behavioral Health OS APIs.
+
+Do not invent fake production API endpoints or hard-code fake patient data. Development mock services may be used ONLY behind an explicit development/mock mode and must be clearly separated from production services.
+
+==================================================
+USER TYPES
+==================================================
+
+The application has two primary user roles:
+
+1. PATIENT
+2. STAFF
+
+After authentication, retrieve the user's role and permissions from MASE.
+
+Never allow the client application to grant itself permissions.
+
+PATIENTS see patient functions.
+
+STAFF see staff functions based on their MASE permissions.
+
+Use role-based navigation.
+
+==================================================
+PATIENT HOME
+==================================================
+
+Create an extremely simple patient dashboard optimized for people who may not be technically sophisticated.
+
+Large accessible buttons/cards:
+
+CHECK IN
+TAKE-HOME
+TELEHEALTH
+MESSAGES
+NOTIFICATIONS
+
+Also display:
+
+- Patient first name
+- Next appointment when available
+- Current check-in status
+- Important notification banner when appropriate
+
+Do NOT display unnecessary clinical information.
+
+==================================================
+MODULE 1 — PATIENT CHECK-IN
+==================================================
+
+Patients must be able to check into their MASE appointment from the mobile application.
+
+Workflow:
+
+Patient logs in
+→ app retrieves today's eligible appointment from MASE
+→ patient taps CHECK IN
+→ app submits check-in to MASE
+→ MASE becomes source of truth for status
+→ app displays status
+
+Example statuses:
+
+Not Checked In
+Checked In
+Waiting
+Ready
+In Session
+Completed
+
+When staff changes the patient's status in MASE, update the mobile application.
+
+Support push notifications.
+
+Example:
+
+"Your care team is ready for you."
+
+"Please proceed to the dosing area."
+
+"Your appointment begins in 30 minutes."
+
+Do not expose sensitive medical information in lock-screen push notifications.
+
+==================================================
+MODULE 2 — MASE TELEHEALTH
+==================================================
+
+MASE ALREADY HAS TELEHEALTH.
+
+DO NOT BUILD A SECOND TELEHEALTH PLATFORM.
+
+The mobile application must integrate with the existing MASE telehealth workflow.
+
+The application should request the authenticated patient's authorized telehealth session from MASE.
+
+Patient taps:
+
+JOIN TELEHEALTH VISIT
+
+Then securely launch the existing MASE telehealth session.
+
+Support either:
+
+- secure in-app session,
+- secure webview/browser session,
+- or deep link,
+
+depending on the existing MASE implementation.
+
+Never expose reusable telehealth credentials in the application.
+
+Staff users should also be able to launch their authorized MASE telehealth session.
+
+==================================================
+MODULE 3 — SMART GLASSES BRIDGE
+==================================================
+
+Create a staff-only Smart Glasses section.
+
+Purpose:
+
+The mobile phone acts as a bridge between compatible smart glasses and the existing MASE Wearables system.
+
+MASE already has a wearables concept/module.
+
+Do NOT build a second wearable backend.
+
+Provide:
+
+CONNECT SMART GLASSES
+
+Device screen should support:
+
+- Bluetooth Low Energy scanning
+- available device list
+- pairing/connection
+- connection status
+- battery status when exposed by device
+- reconnect
+- disconnect
+- MASE device authorization
+- session start
+- session end
+
+Architecture:
+
+Smart Glasses
+↕ Bluetooth/BLE
+MASE Mobile
+↕ Secure API
+MASE Wearables Backend
+
+Create the Bluetooth layer as an adapter/interface so different glasses models can be supported later.
+
+Do NOT hard-code the entire application specifically for one glasses manufacturer.
+
+Create:
+
+WearableAdapter
+BLEDeviceAdapter
+MockWearableAdapter (development only)
+
+If Expo Go cannot support a required BLE/native feature, configure the project for an Expo Development Build/custom native development client rather than removing the functionality.
+
+==================================================
+MODULE 4 — PEER RECOVERY FIELD VISITS
+==================================================
+
+This is STAFF ONLY and permission-controlled.
+
+MASE already has a Peer Recovery field-visit workflow.
+
+Do NOT create a disconnected field-visit database.
+
+Staff should see:
+
+FIELD VISITS
+
+Display authorized/assigned visits from MASE.
+
+Each visit may show:
+
+Patient
+Scheduled time
+Visit type
+Status
+Location/address when authorized
+
+Workflow:
+
+Open assigned visit
+→ START / CHECK IN
+→ capture permitted location verification
+→ record timestamp
+→ perform visit
+→ COMPLETE / CHECK OUT
+→ submit visit completion information to MASE
+
+Support:
+
+GPS/location verification
+Timestamp
+Visit status
+Required notes/tasks
+Check-in
+Check-out
+
+Location collection must occur only when required by the workflow and with appropriate mobile permission.
+
+Do NOT continuously track employees in the background unless MASE explicitly requires an authorized workflow.
+
+==================================================
+MODULE 5 — PATIENT TAKE-HOME VERIFICATION
+==================================================
+
+This is a critical patient function.
+
+MASE already has Take-Home Diversion Control / take-home medication workflows.
+
+The application must connect to that existing system.
+
+DO NOT let the mobile application independently determine whether a patient is authorized to take medication.
+
+MASE SERVER IS ALWAYS AUTHORITATIVE.
+
+Patient sees:
+
+TAKE-HOME
+
+If MASE reports that an eligible verification event exists, patient can begin.
+
+Workflow:
+
+1. Retrieve eligible take-home event from MASE.
+2. Display instructions.
+3. Scan MASE bottle QR code / barcode using camera.
+4. Send barcode/serial to MASE for validation.
+5. Perform required identity/facial verification.
+6. Perform location verification when required by MASE policy/workflow.
+7. Submit verification event to MASE.
+8. Receive final server result.
+9. Display completion or appropriate failure/instruction.
+
+Possible server responses:
+
+Verified
+Wrong Bottle
+Bottle Not Assigned
+Already Verified
+Outside Verification Window
+Identity Verification Failed
+Location Requirement Failed
+Contact Clinic
+
+DO NOT expose medication-administration authorization logic in client code.
+
+DO NOT let the app calculate dosing eligibility.
+
+DO NOT allow offline approval.
+
+The app captures evidence and MASE makes the decision.
+
+Support secure camera permissions.
+
+Facial biometric templates should NOT be stored as ordinary photos in the application's local storage.
+
+Use secure server-side biometric verification/API architecture.
+
+Support QR and common 1D/2D barcodes.
+
+Example successful screen:
+
+TAKE-HOME VERIFIED
+
+Identity ✓
+Bottle ✓
+Scheduled Event ✓
+Verification Complete ✓
+
+Do not display unnecessary sensitive medication details on notifications.
+
+Push notification example:
+
+"Your scheduled MASE verification is available."
+
+Tapping it should deep-link to Take-Home.
+
+==================================================
+MODULE 6 — SECURE PATIENT MESSAGING
+==================================================
+
+MASE already has a Communication Center.
+
+DO NOT CREATE AN INDEPENDENT CHAT SYSTEM.
+
+The mobile messaging interface must connect directly to the existing MASE Communication Center.
+
+PATIENT EXPERIENCE:
+
+MESSAGES
+
+Patient can view authorized conversation(s) with:
+
+Counselor
+Care Team
+
+Patient can:
+
+- view conversation history
+- send secure text messages
+- receive replies
+- see sent/delivered/read state if supported by MASE
+- receive push notification for new messages
+
+Workflow:
+
+Patient sends message
+→ secure MASE API
+→ existing MASE Communication Center
+→ appropriate counselor/care team receives it
+
+Counselor replies from existing MASE system
+→ MASE Communication Center
+→ mobile app
+→ patient receives notification
+
+Do not expose staff personal phone numbers or email addresses.
+
+Push notification:
+
+"You have a new secure message from your care team."
+
+Do NOT include message contents or PHI on the lock screen by default.
+
+Display a persistent notice:
+
+"Messages are not monitored continuously and should not be used for emergencies."
+
+Provide configurable emergency/crisis instructions supplied by the MASE organization configuration.
+
+==================================================
+STAFF HOME
+==================================================
+
+Staff dashboard should contain only features they have permission to access.
+
+Potential cards:
+
+PATIENT CHECK-IN / QUEUE
+FIELD VISITS
+SMART GLASSES
+TELEHEALTH
+NOTIFICATIONS
+
+Do NOT put the entire EMR in this application.
+
+This is a mobile companion.
+
+==================================================
+NOTIFICATION CENTER
+==================================================
+
+Create one unified notification center.
+
+Notification types may include:
+
+Appointment reminder
+Patient ready
+Telehealth ready
+New secure message
+Take-home verification available
+Field visit reminder
+Smart-glasses/device status when appropriate
+
+Each notification should deep-link to the appropriate module.
+
+Implement push-notification registration architecture.
+
+Store device push tokens securely and associate them through MASE backend APIs.
+
+Provide notification preference controls where appropriate.
+
+Never put unnecessary PHI into push notification payloads.
+
+==================================================
+AUTHENTICATION & SECURITY
+==================================================
+
+Healthcare application.
+
+Design with HIPAA-oriented security principles.
+
+Requirements:
+
+- TLS API communication
+- secure token storage using platform secure storage
+- short-lived access tokens
+- refresh-token architecture
+- logout/revoke support
+- session expiration
+- role-based access
+- server-authoritative authorization
+- audit-event architecture
+- no secrets hard-coded into source code
+- environment variables/configuration
+- no PHI in console logs
+- no sensitive data in analytics
+- secure local caching
+- automatically clear sensitive cache on logout
+- screen/session protection where feasible
+- minimal PHI stored locally
+
+Provide configurable API base URL:
+
+MASE_API_BASE_URL
+
+Do not invent production credentials.
+
+==================================================
+API ARCHITECTURE
+==================================================
+
+Create a typed MASE API client/service layer.
+
+Organize services approximately as:
+
+authService
+appointmentService
+checkInService
+notificationService
+telehealthService
+wearablesService
+fieldVisitService
+takeHomeService
+messagingService
+profileService
+
+Create TypeScript interfaces for API requests/responses.
+
+Use repository/service abstraction so endpoints can be adjusted when connected to the existing MASE backend.
+
+Handle:
+
+loading
+success
+empty
+offline
+unauthorized
+forbidden
+server error
+network error
+
+Do not silently fake successful responses.
+
+==================================================
+OFFLINE BEHAVIOR
+==================================================
+
+Some field staff may temporarily lose connectivity.
+
+The app may safely cache NON-CRITICAL UI information where appropriate.
+
+However:
+
+TAKE-HOME VERIFICATION MUST NOT RECEIVE OFFLINE AUTHORIZATION.
+
+Telehealth requires connectivity.
+
+Messages should clearly indicate unsent status if offline.
+
+Critical actions must reconcile against MASE server.
+
+==================================================
+DESIGN
+==================================================
+
+Create a premium healthcare technology design consistent with the MASE brand.
+
+Style:
+
+modern
+clean
+professional
+minimal
+calm
+high-end
+accessible
+
+Avoid generic hospital clip art.
+
+Use cards, large touch targets, clean typography, subtle animation and strong accessibility.
+
+Support light/dark system appearance if practical.
+
+Bottom navigation for PATIENT:
+
+Home
+Messages
+Notifications
+Profile
+
+Home contains:
+
+Check In
+Take-Home
+Telehealth
+
+Staff navigation:
+
+Home
+Field Visits
+Devices
+Notifications
+Profile
+
+Only show authorized features.
+
+==================================================
+ACCESSIBILITY
+==================================================
+
+Use:
+
+large touch targets
+screen-reader labels
+high contrast
+dynamic text support
+clear error messages
+minimal number of steps
+
+Patient check-in and take-home workflows should be especially simple.
+
+==================================================
+PROJECT STRUCTURE
+==================================================
+
+Use clean production architecture.
+
+Suggested structure:
+
+app/
+components/
+features/
+services/
+api/
+hooks/
+store/
+types/
+config/
+security/
+native/
+utils/
+
+Separate modules by feature.
+
+Create reusable components.
+
+Use strict TypeScript.
+
+Include linting and formatting.
+
+==================================================
+ENVIRONMENT CONFIGURATION
+==================================================
+
+Create .env.example containing ONLY placeholders such as:
+
+MASE_API_BASE_URL=
+MASE_APP_ENV=
+EXPO_PUBLIC_APP_NAME=MASE Mobile
+
+Document any additional required configuration.
+
+Never place actual secrets into .env.example.
+
+==================================================
+DEVELOPMENT MODE
+==================================================
+
+Create a clearly marked DEVELOPMENT MOCK MODE so UI and navigation can be tested before the live MASE API endpoints are connected.
+
+Mock mode must NEVER masquerade as production.
+
+Display a visible DEVELOPMENT indicator when enabled.
+
+Make it easy to disable mock mode and connect real MASE endpoints.
+
+==================================================
+DELIVERABLES
+==================================================
+
+Build the actual application.
+
+Do not merely produce a design document.
+
+Create:
+
+1. Complete React Native/Expo project
+2. Navigation
+3. Patient UI
+4. Staff UI
+5. Authentication architecture
+6. Patient check-in module
+7. Existing telehealth integration layer
+8. Smart-glasses BLE architecture
+9. Peer Recovery field-visit module
+10. Take-home barcode/facial verification workflow
+11. MASE Communication Center messaging interface
+12. Unified notifications
+13. API service layer
+14. Permission handling
+15. Secure storage architecture
+16. Error/loading/offline states
+17. Development mock mode
+18. README
+19. Android testing instructions from Windows
+20. Expo Development Build instructions for native BLE functionality
+21. Clear list of MASE backend endpoints/contracts still needed
+
+At the end, run the project, resolve TypeScript/build errors, and show the functioning mobile UI.
+
+DO NOT replace unsupported native functionality with fake buttons.
+
+If native BLE, biometrics, push notifications, or another feature requires an Expo Development Build instead of Expo Go, implement the proper architecture and document how to create the development build.
+
+This project must remain Android-first but iOS-compatible.
+
+APP NAME:
+MASE Mobile
+
+PURPOSE:
+One secure mobile bridge connecting patients and authorized staff to the mobile-dependent capabilities of MASE Behavioral Health OS.
