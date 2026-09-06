@@ -23,10 +23,16 @@ function tabNames(functionName) {
 }
 
 test('patient and staff navigators keep every role-specific tab reachable', () => {
-  assert.deepEqual(tabNames('PatientTabs'), ['index', 'messages', 'notifications', 'profile']);
-  assert.deepEqual(tabNames('StaffTabs'), ['index', 'field-visits-tab', 'devices-tab', 'notifications', 'profile']);
+  const patientTabs = functionSection(layoutSource, 'PatientTabs');
+  const staffTabs = functionSection(layoutSource, 'StaffTabs');
 
-  // Hiding screens with href/null caused the previous role-switch redirect loop.
+  assert.deepEqual(tabNames('PatientTabs'), ['index', 'messages', 'notifications', 'profile', 'field-visits-tab', 'devices-tab']);
+  assert.deepEqual(tabNames('StaffTabs'), ['index', 'field-visits-tab', 'devices-tab', 'notifications', 'profile', 'messages']);
+  assert.match(patientTabs, /name="field-visits-tab" options=\{\{ tabBarButton: \(\) => null \}\}/);
+  assert.match(patientTabs, /name="devices-tab" options=\{\{ tabBarButton: \(\) => null \}\}/);
+  assert.match(staffTabs, /name="messages" options=\{\{ tabBarButton: \(\) => null \}\}/);
+
+  // Dynamic href/null options caused the previous role-switch redirect loop.
   assert.doesNotMatch(layoutSource, /\bhref\s*:/);
   assert.match(layoutSource, /const MemoPatientTabs = memo\(PatientTabs\);/);
   assert.match(layoutSource, /const MemoStaffTabs = memo\(StaffTabs\);/);

@@ -9,6 +9,18 @@ MASE Mobile is an Android-first React Native companion for the existing MASE Beh
 3. For camera, biometric, notifications, and location flows, grant permissions when prompted.
 4. Use the profile screen's preview role switch to inspect patient and staff navigation while development mock mode is enabled.
 
+## Role-switch smoke test
+
+Repeat this short preview check after upgrading Expo Router or changing the tab layout:
+
+1. Start the `artifacts/mase-mobile: expo` workflow and open the MASE Mobile preview.
+2. Confirm the Profile tab shows `PATIENT` and the bottom tabs are exactly **Home**, **Messages**, **Alerts**, and **Profile**. Staff-only **Visits** and **Devices** tabs should not be visible.
+3. From Profile, press **Preview as staff** once. Wait for the role-change alert to dismiss, then confirm the profile card shows `STAFF` and the bottom tabs are exactly **Home**, **Visits**, **Devices**, **Alerts**, and **Profile**.
+4. Press **Preview as patient**, then repeat the same Staff → Patient switch at least two more times. Each switch should settle on the expected five-tab or four-tab configuration without redirecting away from Profile.
+5. During the sequence, verify there is no redirect loop, route flicker that never settles, red error screen, or `Maximum update depth exceeded` message in the preview or workflow/browser logs.
+
+This smoke test covers in-session switching only. Persistence after a full app restart is tracked separately.
+
 ## Development mock mode
 
 The first build runs with an explicit, visible development indicator when `EXPO_PUBLIC_MASE_API_BASE_URL` is empty. Mock data is isolated in `services/maseApi.ts` and is never used when a real base URL is configured or when `EXPO_PUBLIC_MASE_MOCK_MODE=false`.

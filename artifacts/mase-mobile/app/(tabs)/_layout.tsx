@@ -15,6 +15,8 @@ function PatientTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
       <Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} /> }} />
       <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
+      <Tabs.Screen name="field-visits-tab" options={{ tabBarButton: () => null }} />
+      <Tabs.Screen name="devices-tab" options={{ tabBarButton: () => null }} />
     </Tabs>
   );
 }
@@ -27,6 +29,7 @@ function StaffTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
       <Tabs.Screen name="devices-tab" options={{ title: 'Devices', tabBarIcon: ({ color }) => <Feather name="radio" size={21} color={color} /> }} />
       <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
+      <Tabs.Screen name="messages" options={{ tabBarButton: () => null }} />
     </Tabs>
   );
 }
