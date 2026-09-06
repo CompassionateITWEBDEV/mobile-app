@@ -1,0 +1,53 @@
+FIX THIS RUNTIME ERROR NOW — DO NOT REDESIGN THE APP.
+
+The app crashes with:
+
+Maximum update depth exceeded
+
+The error occurs in:
+artifacts/mase-mobile/app/(tabs)/_layout.tsx
+at <Tabs> around line 18, inside <BottomTabNavigator>.
+
+This started while using/switching the patient/staff role-based interface.
+
+Diagnose the actual infinite render/update loop and fix the root cause.
+
+Inspect _layout.tsx AND all state/hooks/providers used by the tab layout, especially:
+
+role/permission state
+patient/staff preview switching
+authentication state
+navigation redirects
+useEffect dependencies
+Zustand/context selectors if used
+state setters being called during render
+unstable arrays/objects/functions recreated on every render and used as dependencies
+dynamic <Tabs.Screen> configuration
+effects that update state which then retrigger themselves
+
+Requirements:
+
+Do not remove patient/staff role-based navigation.
+Do not remove Smart Glasses, Field Visits, Messaging, Telehealth, Take-Home, Check-In, or Notifications to make the error disappear.
+Do not replace the app with static/fake navigation.
+Keep both iOS and Android support.
+Stabilize tab configuration and memoize derived role/permission values where necessary.
+Never call a state setter or navigation action during render.
+Effects that synchronize state must only update when the resulting value is actually different.
+Verify that switching Patient → Staff → Patient repeatedly does not create an update loop.
+Verify every patient tab and every staff tab renders successfully.
+Run the application after the fix and check the console for Maximum update depth exceeded, React navigation loops, and related runtime errors.
+
+Also verify STAFF navigation after fixing the crash.
+
+Staff must have a clearly accessible Smart Glasses / Devices module containing the existing BLE bridge functionality.
+
+Do not merely suppress the error or rely on the ErrorBoundary. Fix the underlying state/navigation loop.
+
+When finished, tell me:
+
+exact root cause
+files changed
+what was changed
+how you verified the Patient/Staff switching loop is fixed
+where Smart Glasses is located in Staff mode

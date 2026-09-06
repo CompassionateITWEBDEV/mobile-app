@@ -102,6 +102,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setRole = async (nextRole: UserRole) => {
+    if (nextRole === role) return;
     setRoleState(nextRole);
     setProfile((current) => ({ ...current, role: nextRole }));
     await AsyncStorage.setItem('mase-demo-role', nextRole);
