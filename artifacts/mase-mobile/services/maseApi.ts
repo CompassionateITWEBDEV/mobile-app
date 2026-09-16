@@ -8,6 +8,9 @@ import type {
   FieldVisit,
   TakeHomeEvent,
   UserProfile,
+  PatientIntake,
+  IntakeAnswerMap,
+  IntakeMutationResult,
 } from '@/types/mase';
 
 export interface MASEApi {
@@ -25,6 +28,9 @@ export interface MASEApi {
   getDevices(): Promise<DeviceRecord[]>;
   startFieldVisit(visitId: string, location?: { latitude: number; longitude: number }): Promise<FieldVisit>;
   completeFieldVisit(visitId: string, notes: string): Promise<FieldVisit>;
+  getIntake(): Promise<PatientIntake | null>;
+  saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
+  submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
 }
 
 const wait = async (milliseconds = 250) =>
@@ -62,6 +68,40 @@ const mockState = {
       battery: 82,
     },
   ],
+  intake: {
+    id: 'intake-1',
+    version: '2026-09-01',
+    status: 'not-started' as const,
+    title: 'Admission orientation',
+    dueLabel: 'Complete before arrival',
+    completionPercentage: 0,
+    sections: [
+      {
+        id: 'orientation',
+        title: 'Before you arrive',
+        description: 'Review the information assigned by your MASE care team.',
+        kind: 'orientation' as const,
+        items: [
+          { id: 'welcome', kind: 'content' as const, title: 'Your admission plan', body: 'Your care team will confirm arrival details and answer questions. Completing this intake does not determine admission eligibility.', required: false },
+          { id: 'orientation-ack', kind: 'acknowledgement' as const, title: 'I reviewed the assigned orientation information.', required: true },
+          { id: 'communication-consent', kind: 'consent' as const, title: 'I agree to the communication consent supplied by MASE.', body: 'This consent is versioned and recorded by MASE.', required: true },
+        ],
+      },
+      {
+        id: 'follow-up',
+        title: 'Biopsychosocial follow-up',
+        description: 'Answer only the questions assigned to this intake.',
+        kind: 'biopsychosocial' as const,
+        items: [
+          { id: 'support-needs', kind: 'single-choice' as const, title: 'Would you like help planning for your first day?', required: true, options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] },
+          { id: 'support-details', kind: 'text' as const, title: 'What would be most helpful?', required: true, condition: { questionId: 'support-needs', operator: 'equals' as const, value: 'yes' } },
+          { id: 'goals', kind: 'multi-choice' as const, title: 'What would you like to discuss with your care team?', required: true, options: [{ value: 'routine', label: 'Daily routine' }, { value: 'support', label: 'Support network' }, { value: 'wellbeing', label: 'General wellbeing' }] },
+          { id: 'additional-notes', kind: 'text' as const, title: 'Anything else you want your care team to know before arrival?', required: false },
+        ],
+      },
+    ],
+    savedAnswers: {},
+  } as PatientIntake,
 };
 
 export class MockMASEApi implements MASEApi {
@@ -143,6 +183,14 @@ export class MockMASEApi implements MASEApi {
     await wait();
     return [
       {
+        id: 'notification-intake',
+        title: 'Admission intake reminder',
+        body: 'Your assigned admission intake is ready to continue.',
+        timestamp: 'Today',
+        kind: 'intake' as const,
+        read: false,
+      },
+      {
         id: 'notification-1',
         title: 'Appointment reminder',
         body: 'Your care team appointment begins today at 10:30 AM.',
@@ -193,6 +241,33 @@ export class MockMASEApi implements MASEApi {
     if (!visit) throw new Error('Field visit was not found.');
     visit.status = 'Completed';
     return { ...visit };
+  }
+
+  async getIntake() {
+    await wait();
+    return mockState.intake;
+  }
+
+  async saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap) {
+    await wait(500);
+    if (intakeId !== mockState.intake.id || version !== mockState.intake.version) throw new Error('This intake is no longer available. Refresh to load the current assignment.');
+    mockState.intake.status = 'in-progress';
+    mockState.intake.savedAnswers = { ...answers };
+    mockState.intake.completionPercentage = calculateIntakeProgress(mockState.intake, answers);
+    return { intake: cloneIntake(mockState.intake), validation: [] };
+  }
+
+  async submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap) {
+    await wait(800);
+    if (intakeId !== mockState.intake.id || version !== mockState.intake.version) throw new Error('This intake is no longer available. Refresh to load the current assignment.');
+    const validation = validateIntake(mockState.intake, answers);
+    if (validation.length > 0) return { intake: cloneIntake(mockState.intake), validation };
+    mockState.intake.status = 'submitted';
+    mockState.intake.savedAnswers = { ...answers };
+    mockState.intake.completionPercentage = 100;
+    mockState.intake.submittedAtLabel = 'Received by MASE just now';
+    mockState.intake.portalHandoffMessage = 'Your completed intake is available in the patient portal and to your authorized care team.';
+    return { intake: cloneIntake(mockState.intake), validation: [] };
   }
 }
 
@@ -245,6 +320,46 @@ export class HttpMASEApi implements MASEApi {
       method: 'POST',
       body: JSON.stringify({ notes }),
     });
+  getIntake = () => this.request<PatientIntake | null>('/v1/mobile/patient/intake/assigned');
+  saveIntakeDraft = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
+    this.request<IntakeMutationResult>(`/v1/mobile/patient/intakes/${intakeId}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify({ version, answers }),
+    });
+  submitIntake = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
+    this.request<IntakeMutationResult>(`/v1/mobile/patient/intakes/${intakeId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ version, answers, confirmation: true }),
+    });
+}
+
+function isVisible(intake: PatientIntake, itemId: string, answers: IntakeAnswerMap) {
+  const item = intake.sections.flatMap((section) => section.items).find((candidate) => candidate.id === itemId);
+  if (!item?.condition) return true;
+  const actual = answers[item.condition.questionId];
+  return item.condition.operator === 'equals'
+    ? actual === item.condition.value
+    : Array.isArray(actual) && actual.includes(String(item.condition.value));
+}
+
+function validateIntake(intake: PatientIntake, answers: IntakeAnswerMap) {
+  return intake.sections.flatMap((section) => section.items)
+    .filter((item) => item.required && isVisible(intake, item.id, answers))
+    .filter((item) => {
+      const answer = answers[item.id];
+      return answer === undefined || answer === '' || answer === false || (Array.isArray(answer) && answer.length === 0);
+    })
+    .map((item) => ({ itemId: item.id, message: `${item.title} is required.` }));
+}
+
+function calculateIntakeProgress(intake: PatientIntake, answers: IntakeAnswerMap) {
+  const required = intake.sections.flatMap((section) => section.items).filter((item) => item.required && isVisible(intake, item.id, answers));
+  if (required.length === 0) return 0;
+  return Math.round(((required.length - validateIntake(intake, answers).length) / required.length) * 100);
+}
+
+function cloneIntake(intake: PatientIntake): PatientIntake {
+  return JSON.parse(JSON.stringify(intake)) as PatientIntake;
 }
 
 export const maseApi: MASEApi = config.isMockMode

@@ -30,6 +30,7 @@ function RootLayoutNav() {
       <Stack.Screen name="check-in" options={{ presentation: 'modal' }} />
       <Stack.Screen name="take-home" options={{ presentation: 'modal' }} />
       <Stack.Screen name="telehealth" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="intake" options={{ presentation: 'modal' }} />
       <Stack.Screen name="field-visits" />
       <Stack.Screen name="devices" />
     </Stack>

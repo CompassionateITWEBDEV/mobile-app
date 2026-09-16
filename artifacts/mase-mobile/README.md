@@ -48,6 +48,12 @@ The production adapter expects contracts for:
 - Eligible take-home event, barcode validation, server-side identity/face verification, location policy, and final result.
 - Communication Center conversation history, message send, and delivery/read state.
 - Push-token registration, deep-link notification payloads, and preference controls.
+- Patient-scoped admission intake:
+  - `GET /v1/mobile/patient/intake/assigned` returns the authorized, versioned intake or `null`.
+  - `PUT /v1/mobile/patient/intakes/:id/draft` accepts `{ version, answers }` and returns `{ intake, validation }`.
+  - `POST /v1/mobile/patient/intakes/:id/submit` accepts `{ version, answers, confirmation: true }` and returns the MASE-confirmed intake plus validation issues.
+  - MASE must enforce the authenticated patient scope, reject stale versions or unavailable records, calculate authoritative completion, and own draft/final status.
+  - Intake notifications use a non-sensitive title/body and a payload such as `{ kind: "intake", route: "/intake", intakeId }`; answers must never appear in notification copy.
 - Authorized field visits, one-time location verification, notes/tasks, start, and completion.
 - Wearable authorization, BLE device session start/end, and device status.
 

@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
@@ -9,7 +9,7 @@ import { isDevelopmentMockMode, useApp } from '@/store/AppContext';
 export default function HomeScreen() {
   const router = useRouter();
   const colors = useColors();
-  const { role, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, isRefreshing, refreshData, lastError } = useApp();
+  const { role, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, intake, isRefreshing, refreshData, lastError } = useApp();
   const isStaff = role === 'staff';
 
   return (
@@ -26,7 +26,7 @@ export default function HomeScreen() {
       {isStaff ? (
         <StaffHome router={router} fieldVisitCount={fieldVisits.length} deviceCount={devices.length} colors={colors} />
       ) : (
-        <PatientHome router={router} appointment={appointment} checkInStatus={checkInStatus} takeHomeAvailable={Boolean(takeHomeEvent)} colors={colors} />
+        <PatientHome router={router} appointment={appointment} checkInStatus={checkInStatus} takeHomeAvailable={Boolean(takeHomeEvent)} intake={intake} colors={colors} />
       )}
       <ActionButton label="Refresh MASE data" icon="refresh-cw" variant="outline" loading={isRefreshing} onPress={() => void refreshData()} />
       <Text style={[styles.footerNote, { color: colors.mutedForeground }]}>
@@ -36,7 +36,7 @@ export default function HomeScreen() {
   );
 }
 
-function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, colors }: { router: ReturnType<typeof useRouter>; appointment: ReturnType<typeof useApp>['appointment']; checkInStatus: ReturnType<typeof useApp>['checkInStatus']; takeHomeAvailable: boolean; colors: ReturnType<typeof useColors> }) {
+function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, intake, colors }: { router: ReturnType<typeof useRouter>; appointment: ReturnType<typeof useApp>['appointment']; checkInStatus: ReturnType<typeof useApp>['checkInStatus']; takeHomeAvailable: boolean; intake: ReturnType<typeof useApp>['intake']; colors: ReturnType<typeof useColors> }) {
   return (
     <>
       <ScreenHeader eyebrow="Patient companion" title="Your care, connected." subtitle="The essentials for today, kept simple." />
@@ -59,6 +59,9 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, co
       </View>
       <View style={styles.featureStack}>
         <FeatureCard icon="check-circle" title="Check in" description="Let your care team know you’ve arrived." tint="primary" onPress={() => router.push('/check-in')} badge={checkInStatus === 'Not Checked In' ? 'Ready' : 'Checked in'} />
+        {intake ? (
+           <FeatureCard icon="file-text" title="Admission intake" description={`${intake.completionPercentage}% complete · ${intake.dueLabel ?? 'Assigned by MASE'}`} tint="primary" onPress={() => router.push('/intake' as Href)} badge={intake.status === 'submitted' ? 'Review' : intake.status === 'not-started' ? 'Start' : 'Resume'} />
+        ) : null}
         <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} />
         <FeatureCard icon="video" title="Telehealth" description="Join an authorized MASE visit." tint="navy" onPress={() => router.push('/telehealth')} />
       </View>

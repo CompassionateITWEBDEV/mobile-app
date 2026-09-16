@@ -56,8 +56,58 @@ export interface AppNotification {
   title: string;
   body: string;
   timestamp: string;
-  kind: 'appointment' | 'message' | 'take-home' | 'field-visit' | 'device';
+  kind: 'appointment' | 'message' | 'take-home' | 'field-visit' | 'device' | 'intake';
   read: boolean;
+}
+
+export type IntakeAnswerValue = string | boolean | string[];
+export type IntakeAnswerMap = Record<string, IntakeAnswerValue>;
+
+export interface IntakeCondition {
+  questionId: string;
+  operator: 'equals' | 'includes';
+  value: IntakeAnswerValue;
+}
+
+export interface IntakeItem {
+  id: string;
+  kind: 'content' | 'acknowledgement' | 'consent' | 'text' | 'single-choice' | 'multi-choice';
+  title: string;
+  body?: string;
+  options?: Array<{ value: string; label: string }>;
+  required: boolean;
+  condition?: IntakeCondition;
+}
+
+export interface IntakeSection {
+  id: string;
+  title: string;
+  description?: string;
+  kind: 'orientation' | 'biopsychosocial';
+  items: IntakeItem[];
+}
+
+export interface IntakeValidationIssue {
+  itemId: string;
+  message: string;
+}
+
+export interface IntakeMutationResult {
+  intake: PatientIntake;
+  validation: IntakeValidationIssue[];
+}
+
+export interface PatientIntake {
+  id: string;
+  version: string;
+  status: 'not-started' | 'in-progress' | 'ready-for-review' | 'submitted';
+  title: string;
+  dueLabel?: string;
+  completionPercentage: number;
+  sections: IntakeSection[];
+  savedAnswers: IntakeAnswerMap;
+  submittedAtLabel?: string;
+  portalHandoffMessage?: string;
 }
 
 export interface UserProfile {

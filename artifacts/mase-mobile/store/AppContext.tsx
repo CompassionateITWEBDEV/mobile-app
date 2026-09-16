@@ -14,6 +14,9 @@ import type {
   TakeHomeEvent,
   UserProfile,
   UserRole,
+  PatientIntake,
+  IntakeAnswerMap,
+  IntakeMutationResult,
 } from '@/types/mase';
 
 interface AppContextValue {
@@ -27,6 +30,7 @@ interface AppContextValue {
   notifications: AppNotification[];
   fieldVisits: FieldVisit[];
   devices: DeviceRecord[];
+  intake: PatientIntake | null;
   isRefreshing: boolean;
   lastError: string | null;
   setRole: (role: UserRole) => Promise<void>;
@@ -38,6 +42,8 @@ interface AppContextValue {
   startFieldVisit: (visitId: string) => Promise<void>;
   completeFieldVisit: (visitId: string, notes: string) => Promise<void>;
   markNotificationRead: (id: string) => void;
+  saveIntakeDraft: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
+  submitIntake: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
 }
 
 const defaultProfile: UserProfile = {
@@ -60,6 +66,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [fieldVisits, setFieldVisits] = useState<FieldVisit[]>([]);
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
+  const [intake, setIntake] = useState<PatientIntake | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
 
@@ -78,6 +85,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNotifications(await maseApi.getNotifications());
       setFieldVisits(await maseApi.getFieldVisits());
       setDevices(await maseApi.getDevices());
+      setIntake(selectedRole === 'patient' ? await maseApi.getIntake() : null);
     } catch (error) {
       setLastError(error instanceof Error ? error.message : 'Unable to refresh MASE data.');
     } finally {
@@ -106,6 +114,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (nextRole === role) return;
     setRoleState(nextRole);
     setProfile((current) => ({ ...current, role: nextRole }));
+    setIntake(nextRole === 'patient' ? await maseApi.getIntake() : null);
     await AsyncStorage.setItem('mase-demo-role', nextRole);
   };
 
@@ -147,6 +156,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       current.map((notification) => (notification.id === id ? { ...notification, read: true } : notification)),
     );
 
+  const saveIntakeDraft = async (answers: IntakeAnswerMap) => {
+    if (role !== 'patient' || !intake) throw new Error('No patient intake is available.');
+    const updated = await maseApi.saveIntakeDraft(intake.id, intake.version, answers);
+    setIntake(updated.intake);
+    return updated;
+  };
+
+  const submitIntake = async (answers: IntakeAnswerMap) => {
+    if (role !== 'patient' || !intake) throw new Error('No patient intake is available.');
+    const updated = await maseApi.submitIntake(intake.id, intake.version, answers);
+    setIntake(updated.intake);
+    return updated;
+  };
+
   const value = useMemo(
     () => ({
       hydrated,
@@ -159,6 +182,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notifications,
       fieldVisits,
       devices,
+      intake,
       isRefreshing,
       lastError,
       setRole,
@@ -170,6 +194,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       startFieldVisit,
       completeFieldVisit,
       markNotificationRead,
+      saveIntakeDraft,
+      submitIntake,
     }),
     [
       hydrated,
@@ -182,6 +208,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notifications,
       fieldVisits,
       devices,
+      intake,
       isRefreshing,
       lastError,
     ],
