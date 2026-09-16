@@ -63,14 +63,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
 
-  const refreshData = async () => {
+  const refreshDataForRole = async (selectedRole: UserRole) => {
     setIsRefreshing(true);
     setLastError(null);
     try {
       const nextProfile = await maseApi.getProfile();
-      const effectiveProfile = role === 'staff' ? { ...nextProfile, role: 'staff' as const } : nextProfile;
+      const effectiveProfile = { ...nextProfile, role: selectedRole };
       setProfile(effectiveProfile);
-      setRoleState(effectiveProfile.role);
       const nextAppointment = await maseApi.getNextAppointment();
       setAppointment(nextAppointment);
       if (nextAppointment) setCheckInStatus(await maseApi.getCheckInStatus(nextAppointment.id));
@@ -86,6 +85,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshData = () => refreshDataForRole(role);
+
   useEffect(() => {
     const bootstrap = async () => {
       const savedRole = await AsyncStorage.getItem('mase-demo-role');
@@ -95,7 +96,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const initialRole = savedRole === 'staff' ? 'staff' : 'patient';
       setRoleState(initialRole);
-      await refreshData();
+      await refreshDataForRole(initialRole);
       setHydrated(true);
     };
     void bootstrap();

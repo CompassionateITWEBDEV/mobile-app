@@ -80,10 +80,36 @@ test('repeated Patient → Staff → Patient switching stays idempotent and pers
   assert.equal(persistedRole, 'patient');
 });
 
-test('refresh keeps the selected staff role instead of redirecting to patient', () => {
+test('refresh keeps the selected role instead of replacing it with the profile response', () => {
   assert.match(
     contextSource,
-    /const effectiveProfile = role === 'staff' \? \{ \.\.\.nextProfile, role: 'staff' as const \} : nextProfile;/,
+    /const refreshDataForRole = async \(selectedRole: UserRole\) => \{/,
   );
-  assert.match(contextSource, /setProfile\(effectiveProfile\);\s*setRoleState\(effectiveProfile\.role\);/);
+  assert.match(contextSource, /const effectiveProfile = \{ \.\.\.nextProfile, role: selectedRole \};/);
+  assert.doesNotMatch(contextSource, /setRoleState\(effectiveProfile\.role\);/);
+  assert.match(contextSource, /const refreshData = \(\) => refreshDataForRole\(role\);/);
+});
+
+test('bootstrap restores staff and patient across full app restarts', async () => {
+  assert.match(contextSource, /const initialRole = savedRole === 'staff' \? 'staff' : 'patient';/);
+  assert.match(
+    contextSource,
+    /setRoleState\(initialRole\);\s*await refreshDataForRole\(initialRole\);\s*setHydrated\(true\);/,
+  );
+
+  const bootstrap = async (savedRole, getProfile) => {
+    const initialRole = savedRole === 'staff' ? 'staff' : 'patient';
+    let role = initialRole;
+    const profile = { ...(await getProfile()), role: initialRole };
+    return { role, profile };
+  };
+
+  const patientProfileResponse = async () => ({ firstName: 'Jordan', role: 'patient' });
+  const staffRestart = await bootstrap('staff', patientProfileResponse);
+  assert.equal(staffRestart.role, 'staff');
+  assert.equal(staffRestart.profile.role, 'staff');
+
+  const patientRestart = await bootstrap('patient', patientProfileResponse);
+  assert.equal(patientRestart.role, 'patient');
+  assert.equal(patientRestart.profile.role, 'patient');
 });
