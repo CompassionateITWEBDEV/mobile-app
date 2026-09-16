@@ -13,24 +13,38 @@ export default function FieldVisitsScreen() {
   const { fieldVisits, startFieldVisit, completeFieldVisit } = useApp();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const begin = async (id: string) => {
+  const begin = async (id: string, requiresLocation: boolean) => {
     setBusyId(id);
-    const permission = await Location.requestForegroundPermissionsAsync();
-    if (permission.status !== 'granted') {
-      Alert.alert('Location permission needed', 'This visit requires a one-time location check-in. Background tracking is not used.');
+    try {
+      if (!requiresLocation) {
+        await startFieldVisit(id);
+        Alert.alert('Visit started', 'MASE recorded the start of this visit.');
+        return;
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        Alert.alert('Location permission needed', 'This visit requires a one-time location check-in. Background tracking is not used.');
+        return;
+      }
+      const location = await Location.getCurrentPositionAsync({});
+      await startFieldVisit(id, { latitude: location.coords.latitude, longitude: location.coords.longitude });
+      Alert.alert('Visit started', `Location verification captured at ${location.coords.latitude.toFixed(3)}, ${location.coords.longitude.toFixed(3)}.`);
+    } catch (error) {
+      Alert.alert('Unable to start visit', error instanceof Error ? error.message : 'MASE could not start this visit.');
+    } finally {
       setBusyId(null);
-      return;
     }
-    const location = await Location.getCurrentPositionAsync({});
-    await startFieldVisit(id);
-    setBusyId(null);
-    Alert.alert('Visit started', `Location verification captured at ${location.coords.latitude.toFixed(3)}, ${location.coords.longitude.toFixed(3)}.`);
   };
 
   const complete = async (id: string) => {
     setBusyId(id);
-    await completeFieldVisit(id, 'Visit completed from MASE Mobile.');
-    setBusyId(null);
+    try {
+      await completeFieldVisit(id, 'Visit completed from MASE Mobile.');
+    } catch (error) {
+      Alert.alert('Unable to complete visit', error instanceof Error ? error.message : 'MASE could not complete this visit.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -42,7 +56,7 @@ export default function FieldVisitsScreen() {
           <Text style={[styles.title, { color: colors.foreground }]}>{visit.patientLabel}</Text>
           <Text style={[styles.body, { color: colors.mutedForeground }]}>{visit.visitType} · {visit.scheduledLabel}</Text>
           <View style={[styles.locationRow, { borderTopColor: colors.border }]}><Feather name="lock" size={14} color={colors.mutedForeground} /><Text style={[styles.location, { color: colors.mutedForeground }]}>{visit.locationLabel}</Text></View>
-          {visit.status === 'Assigned' ? <ActionButton label="Start / check in" icon="play" loading={busyId === visit.id} onPress={() => void begin(visit.id)} /> : visit.status === 'In progress' ? <ActionButton label="Complete / check out" icon="check" loading={busyId === visit.id} onPress={() => void complete(visit.id)} /> : <ActionButton label="Visit completed" icon="check-circle" variant="secondary" disabled onPress={() => undefined} />}
+          {visit.status === 'Assigned' ? <ActionButton label="Start / check in" icon="play" loading={busyId === visit.id} onPress={() => void begin(visit.id, visit.requiresLocation)} /> : visit.status === 'In progress' ? <ActionButton label="Complete / check out" icon="check" loading={busyId === visit.id} onPress={() => void complete(visit.id)} /> : <ActionButton label="Visit completed" icon="check-circle" variant="secondary" disabled onPress={() => undefined} />}
         </View>
       ))}
       <Text style={[styles.note, { color: colors.mutedForeground }]}>Location is collected only for the authorized check-in workflow and is not tracked continuously.</Text>

@@ -20,3 +20,9 @@ Expo Router auto-registers every route file in a tab directory, so each role-spe
 **Why:** A fixed navigator can still display auto-discovered routes from the other role unless those files are explicitly rendered as non-buttons; dynamic `href` changes are unsafe for this purpose.
 
 **How to apply:** Keep the inactive registrations static in each memoized navigator, and verify the visible tab labels in the preview after router upgrades.
+
+Rejected requests must invalidate only the exact access token they used, and all asynchronous state commits must be scoped to the session that started them.
+
+**Why:** A delayed 401 from an old token can otherwise clear a newly rotated session, while an in-flight request can restore prior-user clinical data after logout.
+
+**How to apply:** Serialize token mutations, use compare-and-clear invalidation, and ignore results whose session generation no longer matches the active session.

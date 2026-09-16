@@ -116,3 +116,9 @@ export interface UserProfile {
   organizationLabel: string;
   permissions: string[];
 }
+
+export interface TelehealthSession {
+  url: string;
+  expiresAt?: string;
+  provider?: string;
+}

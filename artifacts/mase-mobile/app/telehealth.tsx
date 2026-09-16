@@ -1,9 +1,34 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { ActionButton, NoticeCard, ScreenHeader, ScreenShell } from '@/components/mase-ui';
 import { useColors } from '@/hooks/useColors';
+import { maseApi } from '@/services/maseApi';
+import { config } from '@/config/env';
+
+function validateTelehealthSession(url: string, expiresAt?: string) {
+  if (expiresAt) {
+    const expiry = Date.parse(expiresAt);
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      throw new Error('The MASE telehealth session has expired.');
+    }
+  }
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) {
+    throw new Error('MASE returned an invalid telehealth session link.');
+  }
+  if (parsed.protocol === 'https:') {
+    if (!config.telehealthAllowedHosts.includes(parsed.hostname.toLowerCase())) {
+      throw new Error('MASE returned an unapproved telehealth host.');
+    }
+    return 'https';
+  }
+  if (config.isMockMode && parsed.protocol === 'mase-mobile:') return 'development';
+  throw new Error('MASE returned an unsupported telehealth session link.');
+}
 
 export default function TelehealthScreen() {
   const colors = useColors();
@@ -11,9 +36,19 @@ export default function TelehealthScreen() {
   const [loading, setLoading] = useState(false);
   const join = async () => {
     setLoading(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    setLoading(false);
-    Alert.alert('MASE telehealth session', 'The authorized session launch point is ready. Connect MASE_API_BASE_URL to launch the live session.');
+    try {
+      const session = await maseApi.getTelehealthSession();
+      const launchType = validateTelehealthSession(session.url, session.expiresAt);
+      if (launchType === 'https') {
+        await WebBrowser.openBrowserAsync(session.url);
+      } else {
+        await Linking.openURL(session.url);
+      }
+    } catch (error) {
+      Alert.alert('Unable to join telehealth', error instanceof Error ? error.message : 'MASE could not authorize a telehealth session.');
+    } finally {
+      setLoading(false);
+    }
   };
   return (
     <ScreenShell contentStyle={styles.content}>

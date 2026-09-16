@@ -15,6 +15,9 @@ import {
 } from '@expo-google-fonts/inter';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
+import { useRouter } from 'expo-router';
+import { getNotificationRoute, registerForPushNotifications } from '@/services/pushNotifications';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -24,6 +27,19 @@ const domain = process.env.EXPO_PUBLIC_DOMAIN;
 if (domain) setBaseUrl(`https://${domain}`);
 
 function RootLayoutNav() {
+  const router = useRouter();
+  useEffect(() => {
+    void registerForPushNotifications().catch(() => undefined);
+    const received = Notifications.addNotificationReceivedListener(() => undefined);
+    const response = Notifications.addNotificationResponseReceivedListener((event) => {
+      const route = getNotificationRoute(event.notification.request.content.data);
+      if (route) router.push(route as never);
+    });
+    return () => {
+      received.remove();
+      response.remove();
+    };
+  }, [router]);
   return (
     <Stack screenOptions={{ headerShown: false, headerBackTitle: 'Back' }}>
       <Stack.Screen name="(tabs)" />

@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { ActionButton, NoticeCard, ScreenHeader, ScreenShell, StatusPill } from '@/components/mase-ui';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/store/AppContext';
@@ -9,14 +9,45 @@ import { useApp } from '@/store/AppContext';
 export default function CheckInScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { appointment, checkInStatus, checkIn } = useApp();
+  const { appointment, checkInStatus, checkIn, refreshCheckInStatus } = useApp();
   const [loading, setLoading] = useState(false);
+  const refreshing = useRef(false);
+  const terminal = checkInStatus === 'Completed';
   const checkedIn = checkInStatus !== 'Not Checked In';
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const refresh = async () => {
+      if (!active) return;
+      if (refreshing.current) return;
+      refreshing.current = true;
+      try {
+        await refreshCheckInStatus();
+      } catch {
+        // The surrounding app owns the last-known status; transient refresh
+        // failures should not make the check-in action unusable.
+      } finally {
+        refreshing.current = false;
+      }
+    };
+    void refresh();
+    if (terminal) return () => { active = false; };
+    const interval = setInterval(() => void refresh(), 15000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [refreshCheckInStatus, terminal]));
 
   const submit = async () => {
     setLoading(true);
-    await checkIn();
-    setLoading(false);
+    try {
+      await checkIn();
+    } catch (error) {
+      Alert.alert('Unable to check in', error instanceof Error ? error.message : 'MASE could not record your arrival.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -32,7 +63,7 @@ export default function CheckInScreen() {
       </View>
       {appointment ? <View style={[styles.details, { borderColor: colors.border, backgroundColor: colors.card }]}><Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>TODAY’S APPOINTMENT</Text><Text style={[styles.detailTitle, { color: colors.foreground }]}>{appointment.title}</Text><Text style={[styles.detailMeta, { color: colors.mutedForeground }]}>{appointment.timeLabel} · {appointment.locationLabel}</Text></View> : null}
       <NoticeCard icon="bell" title="Stay close to your phone" body="MASE may notify you when your care team is ready. Notifications never include unnecessary health details." />
-      {!checkedIn ? <ActionButton label="Check in now" icon="check-circle" loading={loading} onPress={() => void submit()} /> : <ActionButton label="Done" icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
+      {!checkedIn ? <ActionButton label="Check in now" icon="check-circle" loading={loading} disabled={!appointment?.eligibleForCheckIn} onPress={() => void submit()} /> : <ActionButton label={terminal ? 'Close' : 'Done'} icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
     </ScreenShell>
   );
 }

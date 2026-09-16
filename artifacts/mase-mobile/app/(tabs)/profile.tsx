@@ -11,7 +11,7 @@ import { useApp } from '@/store/AppContext';
 export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { role, profile, setRole } = useApp();
+  const { role, profile, setRole, endSession } = useApp();
   const isStaff = role === 'staff';
 
   const switchRole = async () => {
@@ -21,8 +21,13 @@ export default function ProfileScreen() {
   };
 
   const signOut = async () => {
-    if (Platform.OS !== 'web') await SecureStore.setItemAsync('mase-session-state', 'signed-out');
-    Alert.alert('Session ended', 'Your secure session has been cleared from this device.');
+    try {
+      await endSession();
+      if (Platform.OS !== 'web') await SecureStore.setItemAsync('mase-session-state', 'signed-out');
+      Alert.alert('Session ended', 'Your secure session has been cleared from this device.');
+    } catch {
+      Alert.alert('Session ended', 'Clinical data was cleared from the app, but secure storage cleanup must be retried.');
+    }
   };
 
   return (

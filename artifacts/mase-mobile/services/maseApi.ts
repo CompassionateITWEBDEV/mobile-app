@@ -1,4 +1,6 @@
-import { config, missingApiConfigurationMessage } from '@/config/env';
+import { config, invalidApiConfigurationMessage, missingApiConfigurationMessage } from '@/config/env';
+import { MASE_ENDPOINTS } from '@/services/maseContract';
+import { sessionStore } from '@/services/session';
 import type {
   Appointment,
   AppNotification,
@@ -11,7 +13,25 @@ import type {
   PatientIntake,
   IntakeAnswerMap,
   IntakeMutationResult,
+  TelehealthSession,
 } from '@/types/mase';
+
+export interface PushTokenRegistration {
+  token: string;
+  platform: 'ios' | 'android';
+  deviceId?: string;
+}
+
+export class MASEApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'configuration' | 'unauthenticated' | 'timeout' | 'network' | 'http' | 'invalid-response',
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'MASEApiError';
+  }
+}
 
 export interface MASEApi {
   getProfile(): Promise<UserProfile>;
@@ -31,6 +51,11 @@ export interface MASEApi {
   getIntake(): Promise<PatientIntake | null>;
   saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
   submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
+  getTelehealthSession(): Promise<TelehealthSession>;
+  registerPushToken(registration: PushTokenRegistration): Promise<void>;
+  markNotificationRead(notificationId: string): Promise<void>;
+  setSession(token: string): Promise<void>;
+  clearSession(): Promise<void>;
 }
 
 const wait = async (milliseconds = 250) =>
@@ -269,68 +294,116 @@ export class MockMASEApi implements MASEApi {
     mockState.intake.portalHandoffMessage = 'Your completed intake is available in the patient portal and to your authorized care team.';
     return { intake: cloneIntake(mockState.intake), validation: [] };
   }
+
+  async getTelehealthSession() {
+    await wait();
+    return { url: 'mase-mobile://telehealth/development', provider: 'development' };
+  }
+
+  async registerPushToken(_registration: PushTokenRegistration) {
+    await wait();
+  }
+
+  async markNotificationRead(id: string) {
+    await wait();
+    void id;
+  }
+
+  async setSession(_token: string) {}
+
+  async clearSession() {}
 }
 
 export class HttpMASEApi implements MASEApi {
   constructor(private readonly baseUrl: string) {}
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    if (!this.baseUrl) throw new Error(missingApiConfigurationMessage);
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
-    });
-    if (!response.ok) throw new Error(`MASE API request failed with status ${response.status}.`);
-    return (await response.json()) as T;
+    if (!this.baseUrl) throw new MASEApiError(missingApiConfigurationMessage, 'configuration');
+    if (config.environment !== 'development' && !/^https:\/\//i.test(this.baseUrl)) {
+      throw new MASEApiError(invalidApiConfigurationMessage, 'configuration');
+    }
+    const token = await sessionStore.getAccessToken();
+    if (!token) throw new MASEApiError('A signed-in MASE session is required.', 'unauthenticated', 401);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...init?.headers },
+      });
+      if (response.status === 401 || response.status === 403) {
+        await sessionStore.clearIfMatches(token).catch(() => undefined);
+        throw new MASEApiError('Your MASE session is no longer authorized.', 'unauthenticated', response.status);
+      }
+      if (!response.ok) throw new MASEApiError(`MASE API request failed with status ${response.status}.`, 'http', response.status);
+      if (response.status === 204) return undefined as T;
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) throw new MASEApiError('MASE API returned an unsupported response.', 'invalid-response', response.status);
+      return (await response.json()) as T;
+    } catch (error) {
+      if (error instanceof MASEApiError) throw error;
+      if (error instanceof Error && error.name === 'AbortError') throw new MASEApiError('MASE API request timed out. Try again.', 'timeout');
+      throw new MASEApiError('Unable to reach MASE. Check your connection and try again.', 'network');
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  getProfile = () => this.request<UserProfile>('/v1/mobile/profile');
-  getNextAppointment = () => this.request<Appointment | null>('/v1/mobile/appointments/next');
+  getProfile = () => this.request<UserProfile>(MASE_ENDPOINTS.profile);
+  getNextAppointment = () => this.request<Appointment | null>(MASE_ENDPOINTS.appointmentsNext);
   getCheckInStatus = (appointmentId: string) =>
-    this.request<CheckInStatus>(`/v1/mobile/appointments/${appointmentId}/check-in`);
+    this.request<CheckInStatus>(MASE_ENDPOINTS.appointmentCheckIn(appointmentId));
   submitCheckIn = (appointmentId: string) =>
-    this.request<CheckInStatus>(`/v1/mobile/appointments/${appointmentId}/check-in`, { method: 'POST' });
-  getTakeHomeEvent = () => this.request<TakeHomeEvent | null>('/v1/mobile/take-home/events/eligible');
+    this.request<CheckInStatus>(MASE_ENDPOINTS.appointmentCheckIn(appointmentId), { method: 'POST' });
+  getTakeHomeEvent = () => this.request<TakeHomeEvent | null>(MASE_ENDPOINTS.takeHomeEligible);
   validateTakeHomeCode = (eventId: string, code: string) =>
     this.request<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>(
-      `/v1/mobile/take-home/events/${eventId}/validate`,
+      MASE_ENDPOINTS.takeHomeValidate(eventId),
       { method: 'POST', body: JSON.stringify({ code }) },
     );
   submitIdentityVerification = (eventId: string) =>
     this.request<'Verified' | 'Identity Verification Failed'>(
-      `/v1/mobile/take-home/events/${eventId}/identity`,
+      MASE_ENDPOINTS.takeHomeIdentity(eventId),
       { method: 'POST' },
     );
-  getMessages = () => this.request<ConversationMessage[]>('/v1/mobile/messages');
+  getMessages = () => this.request<ConversationMessage[]>(MASE_ENDPOINTS.messages);
   sendMessage = (body: string) =>
-    this.request<ConversationMessage>('/v1/mobile/messages', {
+    this.request<ConversationMessage>(MASE_ENDPOINTS.messages, {
       method: 'POST',
       body: JSON.stringify({ body }),
     });
-  getNotifications = () => this.request<AppNotification[]>('/v1/mobile/notifications');
-  getFieldVisits = () => this.request<FieldVisit[]>('/v1/mobile/field-visits');
-  getDevices = () => this.request<DeviceRecord[]>('/v1/mobile/wearables/devices');
+  getNotifications = () => this.request<AppNotification[]>(MASE_ENDPOINTS.notifications);
+  getFieldVisits = () => this.request<FieldVisit[]>(MASE_ENDPOINTS.fieldVisits);
+  getDevices = () => this.request<DeviceRecord[]>(MASE_ENDPOINTS.devices);
   startFieldVisit = (visitId: string, location?: { latitude: number; longitude: number }) =>
-    this.request<FieldVisit>(`/v1/mobile/field-visits/${visitId}/start`, {
+    this.request<FieldVisit>(MASE_ENDPOINTS.fieldVisitStart(visitId), {
       method: 'POST',
       body: JSON.stringify({ location }),
     });
   completeFieldVisit = (visitId: string, notes: string) =>
-    this.request<FieldVisit>(`/v1/mobile/field-visits/${visitId}/complete`, {
+    this.request<FieldVisit>(MASE_ENDPOINTS.fieldVisitComplete(visitId), {
       method: 'POST',
       body: JSON.stringify({ notes }),
     });
-  getIntake = () => this.request<PatientIntake | null>('/v1/mobile/patient/intake/assigned');
+  getIntake = () => this.request<PatientIntake | null>(MASE_ENDPOINTS.intakeAssigned);
   saveIntakeDraft = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
-    this.request<IntakeMutationResult>(`/v1/mobile/patient/intakes/${intakeId}/draft`, {
+    this.request<IntakeMutationResult>(MASE_ENDPOINTS.intakeDraft(intakeId), {
       method: 'PUT',
       body: JSON.stringify({ version, answers }),
     });
   submitIntake = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
-    this.request<IntakeMutationResult>(`/v1/mobile/patient/intakes/${intakeId}/submit`, {
+    this.request<IntakeMutationResult>(MASE_ENDPOINTS.intakeSubmit(intakeId), {
       method: 'POST',
       body: JSON.stringify({ version, answers, confirmation: true }),
     });
+  getTelehealthSession = () => this.request<TelehealthSession>(MASE_ENDPOINTS.telehealthSession, { method: 'POST' });
+  registerPushToken = (registration: PushTokenRegistration) =>
+    this.request<void>(MASE_ENDPOINTS.pushTokens, { method: 'POST', body: JSON.stringify(registration) });
+  markNotificationRead = (notificationId: string) =>
+    this.request<void>(MASE_ENDPOINTS.notificationRead(notificationId), { method: 'POST' });
+  setSession = (token: string) => sessionStore.setAccessToken(token);
+  clearSession = () => sessionStore.clear();
 }
 
 function isVisible(intake: PatientIntake, itemId: string, answers: IntakeAnswerMap) {

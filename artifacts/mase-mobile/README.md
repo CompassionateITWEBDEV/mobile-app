@@ -23,7 +23,7 @@ This smoke test covers in-session switching only. Persistence after a full app r
 
 ## Development mock mode
 
-The first build runs with an explicit, visible development indicator when `EXPO_PUBLIC_MASE_API_BASE_URL` is empty. Mock data is isolated in `services/maseApi.ts` and is never used when a real base URL is configured or when `EXPO_PUBLIC_MASE_MOCK_MODE=false`.
+The first build runs with an explicit, visible development indicator when `EXPO_PUBLIC_MASE_MOCK_MODE=true`. Mock data is isolated in `services/maseApi.ts`. Staging and production fail closed: they require an absolute HTTPS `EXPO_PUBLIC_MASE_API_BASE_URL` and `EXPO_PUBLIC_MASE_MOCK_MODE=false`; they never silently fall back to mock data.
 
 Copy `.env.example` to the environment used by the app and set:
 
@@ -32,7 +32,17 @@ EXPO_PUBLIC_MASE_API_BASE_URL=
 EXPO_PUBLIC_MASE_APP_ENV=development
 EXPO_PUBLIC_MASE_MOCK_MODE=true
 EXPO_PUBLIC_APP_NAME=MASE Mobile
+EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS=
 ```
+
+Live mode also requires the existing MASE authentication provider to place an
+access token in the native secure session boundary (`sessionStore`). This
+repository intentionally does not invent a login provider or store secrets on
+web. The endpoint map in `services/maseContract.ts` is an integration
+assumption and every path and response envelope must be confirmed against the
+existing MASE API before production rollout.
+Live telehealth links also fail closed unless their HTTPS host appears in the
+comma-separated `EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS` allowlist.
 
 ## Expo Development Build
 

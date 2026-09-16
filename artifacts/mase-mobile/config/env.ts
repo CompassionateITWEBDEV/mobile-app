@@ -2,15 +2,29 @@ export type AppEnvironment = 'development' | 'staging' | 'production';
 
 const apiBaseUrl = process.env.EXPO_PUBLIC_MASE_API_BASE_URL?.trim() ?? '';
 const requestedMockMode = process.env.EXPO_PUBLIC_MASE_MOCK_MODE;
+const requestedEnvironment = process.env.EXPO_PUBLIC_MASE_APP_ENV ?? 'development';
+const environment: AppEnvironment =
+  requestedEnvironment === 'development' || requestedEnvironment === 'staging' || requestedEnvironment === 'production'
+    ? requestedEnvironment
+    : 'production';
+const isProductionLike = environment === 'staging' || environment === 'production';
+const telehealthAllowedHosts = (process.env.EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS ?? '')
+  .split(',')
+  .map((host) => host.trim().toLowerCase())
+  .filter(Boolean);
 
 export const config = {
   apiBaseUrl,
-  environment: (process.env.EXPO_PUBLIC_MASE_APP_ENV ?? 'development') as AppEnvironment,
+  environment,
+  hasValidEnvironment: requestedEnvironment === environment,
+  telehealthAllowedHosts,
   appName: process.env.EXPO_PUBLIC_APP_NAME ?? 'MASE Mobile',
-  isMockMode:
-    requestedMockMode === 'true' ||
-    (requestedMockMode !== 'false' && apiBaseUrl.length === 0),
+  // Missing URLs may only imply mock mode during local development. Live
+  // environments fail closed instead of silently serving development data.
+  isMockMode: !isProductionLike && requestedMockMode === 'true',
 };
 
 export const missingApiConfigurationMessage =
   'MASE_API_BASE_URL is not configured. Connect the MASE Behavioral Health OS before leaving development mode.';
+export const invalidApiConfigurationMessage =
+  'MASE_API_BASE_URL must be an absolute HTTPS URL in staging and production.';

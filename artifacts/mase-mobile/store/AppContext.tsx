@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { config } from '@/config/env';
 import { maseApi } from '@/services/maseApi';
+import { subscribeToSession } from '@/services/session';
 import type {
   Appointment,
   AppNotification,
@@ -39,15 +40,17 @@ interface AppContextValue {
   sendMessage: (body: string) => Promise<void>;
   validateTakeHome: (code: string) => Promise<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>;
   completeIdentityCheck: () => Promise<'Verified' | 'Identity Verification Failed'>;
-  startFieldVisit: (visitId: string) => Promise<void>;
+  startFieldVisit: (visitId: string, location?: { latitude: number; longitude: number }) => Promise<void>;
   completeFieldVisit: (visitId: string, notes: string) => Promise<void>;
-  markNotificationRead: (id: string) => void;
+  markNotificationRead: (id: string) => Promise<void>;
+  refreshCheckInStatus: () => Promise<void>;
   saveIntakeDraft: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
   submitIntake: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
+  endSession: () => Promise<void>;
 }
 
 const defaultProfile: UserProfile = {
-  firstName: 'Jordan',
+  firstName: 'Signed out',
   role: 'patient',
   organizationLabel: 'MASE Behavioral Health',
   permissions: [],
@@ -69,37 +72,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [intake, setIntake] = useState<PatientIntake | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const sessionGeneration = useRef(0);
+
+  const purgeClinicalState = () => {
+    setProfile(defaultProfile);
+    setAppointment(null);
+    setCheckInStatus('Not Checked In');
+    setTakeHomeEvent(null);
+    setMessages([]);
+    setNotifications([]);
+    setFieldVisits([]);
+    setDevices([]);
+    setIntake(null);
+    setIsRefreshing(false);
+  };
 
   const refreshDataForRole = async (selectedRole: UserRole) => {
+    const generation = sessionGeneration.current;
     setIsRefreshing(true);
     setLastError(null);
     try {
       const nextProfile = await maseApi.getProfile();
-      const effectiveProfile = { ...nextProfile, role: selectedRole };
+      const effectiveProfile = config.isMockMode ? { ...nextProfile, role: selectedRole } : nextProfile;
+      const effectiveRole = effectiveProfile.role;
+      const [nextAppointment, nextTakeHomeEvent, nextMessages, nextNotifications, nextFieldVisits, nextDevices, nextIntake] =
+        await Promise.all([
+          maseApi.getNextAppointment(),
+          maseApi.getTakeHomeEvent(),
+          maseApi.getMessages(),
+          maseApi.getNotifications(),
+          maseApi.getFieldVisits(),
+          maseApi.getDevices(),
+          effectiveRole === 'patient' ? maseApi.getIntake() : Promise.resolve(null),
+        ]);
+      const nextCheckInStatus = nextAppointment
+        ? await maseApi.getCheckInStatus(nextAppointment.id)
+        : 'Not Checked In';
+      if (generation !== sessionGeneration.current) return;
       setProfile(effectiveProfile);
-      const nextAppointment = await maseApi.getNextAppointment();
+      setRoleState(effectiveRole);
       setAppointment(nextAppointment);
-      if (nextAppointment) setCheckInStatus(await maseApi.getCheckInStatus(nextAppointment.id));
-      setTakeHomeEvent(await maseApi.getTakeHomeEvent());
-      setMessages(await maseApi.getMessages());
-      setNotifications(await maseApi.getNotifications());
-      setFieldVisits(await maseApi.getFieldVisits());
-      setDevices(await maseApi.getDevices());
-      setIntake(selectedRole === 'patient' ? await maseApi.getIntake() : null);
+      setCheckInStatus(nextCheckInStatus);
+      setTakeHomeEvent(nextTakeHomeEvent);
+      setMessages(nextMessages);
+      setNotifications(nextNotifications);
+      setFieldVisits(nextFieldVisits);
+      setDevices(nextDevices);
+      setIntake(nextIntake);
     } catch (error) {
-      setLastError(error instanceof Error ? error.message : 'Unable to refresh MASE data.');
+      if (generation === sessionGeneration.current) {
+        setLastError(error instanceof Error ? error.message : 'Unable to refresh MASE data.');
+      }
     } finally {
-      setIsRefreshing(false);
+      if (generation === sessionGeneration.current) setIsRefreshing(false);
     }
   };
 
   const refreshData = () => refreshDataForRole(role);
 
   useEffect(() => {
+    return subscribeToSession((hasSession) => {
+      if (!hasSession) {
+        sessionGeneration.current += 1;
+        if (!config.isMockMode) purgeClinicalState();
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const bootstrap = async () => {
       const savedRole = await AsyncStorage.getItem('mase-demo-role');
-      const secureSession = Platform.OS === 'web' ? null : await SecureStore.getItemAsync('mase-session-state');
-      if (secureSession === 'signed-out' && Platform.OS !== 'web') {
+      if (Platform.OS !== 'web' && (await SecureStore.getItemAsync('mase-session-state')) === 'signed-out') {
         await SecureStore.deleteItemAsync('mase-session-state');
       }
       const initialRole = savedRole === 'staff' ? 'staff' : 'patient';
@@ -112,21 +155,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setRole = async (nextRole: UserRole) => {
     if (nextRole === role) return;
+    const generation = sessionGeneration.current;
+    const nextIntake = nextRole === 'patient' ? await maseApi.getIntake() : null;
+    if (generation !== sessionGeneration.current) return;
     setRoleState(nextRole);
     setProfile((current) => ({ ...current, role: nextRole }));
-    setIntake(nextRole === 'patient' ? await maseApi.getIntake() : null);
+    setIntake(nextIntake);
     await AsyncStorage.setItem('mase-demo-role', nextRole);
   };
 
   const checkIn = async () => {
     if (!appointment) return;
-    setCheckInStatus(await maseApi.submitCheckIn(appointment.id));
+    const generation = sessionGeneration.current;
+    const status = await maseApi.submitCheckIn(appointment.id);
+    if (generation === sessionGeneration.current) setCheckInStatus(status);
+  };
+
+  const refreshCheckInStatus = async () => {
+    if (!appointment) return;
+    const generation = sessionGeneration.current;
+    const status = await maseApi.getCheckInStatus(appointment.id);
+    if (generation === sessionGeneration.current) setCheckInStatus(status);
   };
 
   const sendMessage = async (body: string) => {
     if (!body.trim()) return;
+    const generation = sessionGeneration.current;
     const sent = await maseApi.sendMessage(body.trim());
-    setMessages((current) => [...current, sent]);
+    if (generation === sessionGeneration.current) setMessages((current) => [...current, sent]);
   };
 
   const validateTakeHome = async (code: string) => {
@@ -136,38 +192,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const completeIdentityCheck = async () => {
     if (!takeHomeEvent) return 'Identity Verification Failed' as const;
+    const generation = sessionGeneration.current;
     const result = await maseApi.submitIdentityVerification(takeHomeEvent.id);
-    if (result === 'Verified') setTakeHomeEvent(null);
+    if (generation === sessionGeneration.current && result === 'Verified') setTakeHomeEvent(null);
     return result;
   };
 
-  const startFieldVisit = async (visitId: string) => {
-    const updated = await maseApi.startFieldVisit(visitId);
-    setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+  const startFieldVisit = async (visitId: string, location?: { latitude: number; longitude: number }) => {
+    const generation = sessionGeneration.current;
+    const updated = await maseApi.startFieldVisit(visitId, location);
+    if (generation === sessionGeneration.current) {
+      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+    }
   };
 
   const completeFieldVisit = async (visitId: string, notes: string) => {
+    const generation = sessionGeneration.current;
     const updated = await maseApi.completeFieldVisit(visitId, notes);
-    setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+    if (generation === sessionGeneration.current) {
+      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+    }
   };
 
-  const markNotificationRead = (id: string) =>
+  const markNotificationRead = async (id: string) => {
+    const generation = sessionGeneration.current;
     setNotifications((current) =>
       current.map((notification) => (notification.id === id ? { ...notification, read: true } : notification)),
     );
+    if (!config.isMockMode) await maseApi.markNotificationRead(id);
+    if (generation !== sessionGeneration.current) return;
+  };
 
   const saveIntakeDraft = async (answers: IntakeAnswerMap) => {
     if (role !== 'patient' || !intake) throw new Error('No patient intake is available.');
+    const generation = sessionGeneration.current;
     const updated = await maseApi.saveIntakeDraft(intake.id, intake.version, answers);
-    setIntake(updated.intake);
+    if (generation === sessionGeneration.current) setIntake(updated.intake);
     return updated;
   };
 
   const submitIntake = async (answers: IntakeAnswerMap) => {
     if (role !== 'patient' || !intake) throw new Error('No patient intake is available.');
+    const generation = sessionGeneration.current;
     const updated = await maseApi.submitIntake(intake.id, intake.version, answers);
-    setIntake(updated.intake);
+    if (generation === sessionGeneration.current) setIntake(updated.intake);
     return updated;
+  };
+
+  const endSession = async () => {
+    sessionGeneration.current += 1;
+    purgeClinicalState();
+    setLastError(null);
+    try {
+      await maseApi.clearSession();
+    } finally {
+      purgeClinicalState();
+    }
   };
 
   const value = useMemo(
@@ -188,6 +268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRole,
       refreshData,
       checkIn,
+      refreshCheckInStatus,
       sendMessage,
       validateTakeHome,
       completeIdentityCheck,
@@ -196,6 +277,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markNotificationRead,
       saveIntakeDraft,
       submitIntake,
+      endSession,
     }),
     [
       hydrated,

@@ -15,10 +15,16 @@ export default function NotificationsScreen() {
   const { notifications, markNotificationRead } = useApp();
 
   const handlePress = (notification: AppNotification) => {
-    markNotificationRead(notification.id);
-    if (notification.kind === 'intake') {
-      router.push('/intake' as Href);
-    }
+    void markNotificationRead(notification.id).catch(() => undefined);
+    const routes: Record<AppNotification['kind'], Href> = {
+      appointment: '/check-in',
+      message: '/messages',
+      'take-home': '/take-home',
+      'field-visit': '/field-visits',
+      device: '/devices',
+      intake: '/intake',
+    };
+    router.push(routes[notification.kind]);
   };
 
   return (
