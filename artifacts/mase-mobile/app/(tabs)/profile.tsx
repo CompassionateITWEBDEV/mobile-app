@@ -56,7 +56,7 @@ export default function ProfileScreen() {
       ) : null}
       <ActionButton label="Sign out" icon="log-out" variant="outline" onPress={() => void signOut()} />
       <Text style={[styles.version, { color: colors.mutedForeground }]}>MASE Mobile · Secure companion · {config.environment}</Text>
-      <Text style={[styles.link, { color: colors.primary }]} onPress={() => router.push('/notifications')}>Review notifications</Text>
+      {config.isMockMode ? <Text style={[styles.link, { color: colors.primary }]} onPress={() => router.push('/notifications')}>Review notifications</Text> : null}
     </ScreenShell>
   );
 }

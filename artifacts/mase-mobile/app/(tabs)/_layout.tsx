@@ -5,6 +5,7 @@ import { useApp } from '@/store/AppContext';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
+import { config } from '@/config/env';
 
 type TabScreenOptions = NonNullable<React.ComponentProps<typeof Tabs>['screenOptions']>;
 
@@ -13,10 +14,14 @@ function PatientTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
     <Tabs screenOptions={screenOptions}>
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Feather name="home" size={22} color={color} /> }} />
       <Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} /> }} />
-      <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
+      <Tabs.Protected guard={config.isMockMode}>
+        <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
+        <Tabs.Screen name="devices-tab" options={{ tabBarButton: () => null }} />
+      </Tabs.Protected>
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
-      <Tabs.Screen name="field-visits-tab" options={{ tabBarButton: () => null }} />
-      <Tabs.Screen name="devices-tab" options={{ tabBarButton: () => null }} />
+      <Tabs.Protected guard={false}>
+        <Tabs.Screen name="field-visits-tab" options={{ tabBarButton: () => null }} />
+      </Tabs.Protected>
     </Tabs>
   );
 }
@@ -26,8 +31,10 @@ function StaffTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
     <Tabs screenOptions={screenOptions}>
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Feather name="home" size={22} color={color} /> }} />
       <Tabs.Screen name="field-visits-tab" options={{ title: 'Visits', tabBarIcon: ({ color }) => <Feather name="map-pin" size={21} color={color} /> }} />
-      <Tabs.Screen name="devices-tab" options={{ title: 'Devices', tabBarIcon: ({ color }) => <Feather name="radio" size={21} color={color} /> }} />
-      <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
+      <Tabs.Protected guard={config.isMockMode}>
+        <Tabs.Screen name="devices-tab" options={{ title: 'Devices', tabBarIcon: ({ color }) => <Feather name="radio" size={21} color={color} /> }} />
+        <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
+      </Tabs.Protected>
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
       <Tabs.Screen name="messages" options={{ tabBarButton: () => null }} />
     </Tabs>

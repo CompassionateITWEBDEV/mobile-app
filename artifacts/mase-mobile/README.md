@@ -35,12 +35,33 @@ EXPO_PUBLIC_APP_NAME=MASE Mobile
 EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS=
 ```
 
-Live mode also requires the existing MASE authentication provider to place an
-access token in the native secure session boundary (`sessionStore`). This
-repository intentionally does not invent a login provider or store secrets on
-web. The endpoint map in `services/maseContract.ts` is an integration
-assumption and every path and response envelope must be confirmed against the
-existing MASE API before production rollout.
+Live mode uses the native sign-in screen and stores only bearer tokens in
+SecureStore (never passwords). The V1 source contract is the GitHub branch
+`v0/mase-mobile-api-v1`, rooted at `/api/v1/mobile`.
+After sign-in, only supported datasets are loaded: messages for either actor
+and assigned EVV visits for staff. Actor metadata is persisted with the token
+pair so a restart can restore the authenticated role; patient appointments,
+check-in status, and telehealth are intentionally empty until an upstream
+appointment ID is supplied.
+
+### V1 support matrix
+
+Supported: login/refresh, patient check-in, biometric check-in (API adapter),
+telehealth GET by `appointmentId`, messages GET/POST/PATCH, and staff EVV
+visits/clock-in/clock-out. Refresh responses may omit `refreshToken`; the
+existing refresh token is retained.
+
+Unavailable in this V1 contract: profile and appointment lookup, take-home
+retrieval/validation, notifications and push registration, wearables, and
+patient intake. Live adapters fail explicitly with `contract-unsupported`;
+development mocks remain available for preview role-switch testing. There is
+no revoke/logout endpoint, so sign-out clears local tokens only. EVV clock-out
+requires an upstream appointment ID, a fresh device GPS capture, and all
+required server-supplied tasks completed; the app never invents task
+completion. EVV clock-in also requires the device biometric unlock mandated by
+the source contract. Live mode is gated until both a valid access token and
+strictly validated actor metadata are present. No live tenant credentials are
+included or verified here.
 Live telehealth links also fail closed unless their HTTPS host appears in the
 comma-separated `EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS` allowlist.
 

@@ -32,12 +32,12 @@ export default function CheckInScreen() {
     };
     void refresh();
     if (terminal) return () => { active = false; };
-    const interval = setInterval(() => void refresh(), 15000);
+    const interval = appointment ? setInterval(() => void refresh(), 15000) : undefined;
     return () => {
       active = false;
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
-  }, [refreshCheckInStatus, terminal]));
+  }, [refreshCheckInStatus, terminal, appointment]));
 
   const submit = async () => {
     setLoading(true);
@@ -63,7 +63,7 @@ export default function CheckInScreen() {
       </View>
       {appointment ? <View style={[styles.details, { borderColor: colors.border, backgroundColor: colors.card }]}><Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>TODAY’S APPOINTMENT</Text><Text style={[styles.detailTitle, { color: colors.foreground }]}>{appointment.title}</Text><Text style={[styles.detailMeta, { color: colors.mutedForeground }]}>{appointment.timeLabel} · {appointment.locationLabel}</Text></View> : null}
       <NoticeCard icon="bell" title="Stay close to your phone" body="MASE may notify you when your care team is ready. Notifications never include unnecessary health details." />
-      {!checkedIn ? <ActionButton label="Check in now" icon="check-circle" loading={loading} disabled={!appointment?.eligibleForCheckIn} onPress={() => void submit()} /> : <ActionButton label={terminal ? 'Close' : 'Done'} icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
+      {!checkedIn ? <ActionButton label="Check in now" icon="check-circle" loading={loading} disabled={Boolean(appointment && !appointment.eligibleForCheckIn)} onPress={() => void submit()} /> : <ActionButton label={terminal ? 'Close' : 'Done'} icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
     </ScreenShell>
   );
 }

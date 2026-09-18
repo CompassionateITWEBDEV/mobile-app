@@ -15,11 +15,11 @@ Role-specific Expo Router tabs must be separate fixed navigator configurations. 
 
 **How to apply:** Select a memoized patient or staff tab navigator by role, use stable route sets, and use distinct tab route names for staff-only modules that also have stack screens.
 
-Expo Router auto-registers every route file in a tab directory, so each role-specific navigator must statically register inactive route files with a null `tabBarButton`.
+Expo Router auto-registers every route file in a tab directory. A null `tabBarButton` only hides navigation; capability-restricted routes require navigator-level protected guards.
 
-**Why:** A fixed navigator can still display auto-discovered routes from the other role unless those files are explicitly rendered as non-buttons; dynamic `href` changes are unsafe for this purpose.
+**Why:** Hidden routes remain directly deep-linkable. Live-only contract restrictions and signed-out boundaries must prevent mounting, not merely remove visible buttons.
 
-**How to apply:** Keep the inactive registrations static in each memoized navigator, and verify the visible tab labels in the preview after router upgrades.
+**How to apply:** Keep role navigators stable, use protected groups for session or capability gates, and use null tab buttons only for supported routes that should remain reachable without a tab button.
 
 Rejected requests must invalidate only the exact access token they used, and all asynchronous state commits must be scoped to the session that started them.
 

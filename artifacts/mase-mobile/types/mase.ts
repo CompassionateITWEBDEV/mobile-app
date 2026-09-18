@@ -23,6 +23,10 @@ export interface ConversationMessage {
   sender: 'patient' | 'care-team';
   timestamp: string;
   state: 'sent' | 'delivered' | 'read';
+  senderId?: string;
+  recipientId?: string;
+  counterpartId?: string;
+  direction?: 'incoming' | 'outgoing';
 }
 
 export interface TakeHomeEvent {
@@ -41,6 +45,7 @@ export interface FieldVisit {
   locationLabel: string;
   status: 'Assigned' | 'In progress' | 'Completed';
   requiresLocation: boolean;
+  tasks: Array<{ id: string; label: string; required: boolean; completed: boolean }>;
 }
 
 export interface DeviceRecord {

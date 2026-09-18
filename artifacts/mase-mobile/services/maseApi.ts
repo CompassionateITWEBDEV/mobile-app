@@ -1,6 +1,6 @@
 import { config, invalidApiConfigurationMessage, missingApiConfigurationMessage } from '@/config/env';
 import { MASE_ENDPOINTS } from '@/services/maseContract';
-import { sessionStore } from '@/services/session';
+import { sessionStore, type MASEActorMetadata } from '@/services/session';
 import type {
   Appointment,
   AppNotification,
@@ -21,11 +21,12 @@ export interface PushTokenRegistration {
   platform: 'ios' | 'android';
   deviceId?: string;
 }
+export interface EVVActionResult { appointmentId: string; status: string; success: true }
 
 export class MASEApiError extends Error {
   constructor(
     message: string,
-    readonly code: 'configuration' | 'unauthenticated' | 'timeout' | 'network' | 'http' | 'invalid-response',
+    readonly code: 'configuration' | 'unauthenticated' | 'timeout' | 'network' | 'http' | 'invalid-response' | 'contract-unsupported',
     readonly status?: number,
   ) {
     super(message);
@@ -34,32 +35,135 @@ export class MASEApiError extends Error {
 }
 
 export interface MASEApi {
+  login(actorType: 'patient' | 'staff', email: string, password: string): Promise<MASEActorMetadata>;
   getProfile(): Promise<UserProfile>;
   getNextAppointment(): Promise<Appointment | null>;
   getCheckInStatus(appointmentId: string): Promise<CheckInStatus>;
-  submitCheckIn(appointmentId: string): Promise<CheckInStatus>;
+  submitCheckIn(appointmentId?: string): Promise<CheckInStatus>;
+  biometricCheckIn(imageData: string, doseId?: string): Promise<{ verified: boolean; confidence?: number }>;
   getTakeHomeEvent(): Promise<TakeHomeEvent | null>;
   validateTakeHomeCode(eventId: string, code: string): Promise<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>;
   submitIdentityVerification(eventId: string): Promise<'Verified' | 'Identity Verification Failed'>;
   getMessages(): Promise<ConversationMessage[]>;
-  sendMessage(body: string): Promise<ConversationMessage>;
+  sendMessage(body: string, recipientId?: string): Promise<ConversationMessage>;
   getNotifications(): Promise<AppNotification[]>;
   getFieldVisits(): Promise<FieldVisit[]>;
   getDevices(): Promise<DeviceRecord[]>;
-  startFieldVisit(visitId: string, location?: { latitude: number; longitude: number }): Promise<FieldVisit>;
-  completeFieldVisit(visitId: string, notes: string): Promise<FieldVisit>;
+  startFieldVisit(visitId: string, location?: { latitude: number; longitude: number }): Promise<EVVActionResult>;
+  completeFieldVisit(visitId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }): Promise<EVVActionResult>;
   getIntake(): Promise<PatientIntake | null>;
   saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
   submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
-  getTelehealthSession(): Promise<TelehealthSession>;
+  getTelehealthSession(appointmentId?: string): Promise<TelehealthSession>;
   registerPushToken(registration: PushTokenRegistration): Promise<void>;
   markNotificationRead(notificationId: string): Promise<void>;
-  setSession(token: string): Promise<void>;
+  setSession(token: string, refreshToken?: string): Promise<void>;
   clearSession(): Promise<void>;
 }
 
 const wait = async (milliseconds = 250) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+interface AuthResponse {
+  accessToken: string;
+  refreshToken?: string;
+  tokenType: string;
+  expiresIn: number;
+  actor: MASEActorMetadata;
+}
+function parseAuth(value: unknown): AuthResponse {
+  const raw = object(value);
+  const actor = object(raw.actor);
+  if ((actor.actorType !== 'patient' && actor.actorType !== 'staff') || typeof actor.id !== 'string' || typeof actor.organizationId !== 'string') throw new MASEApiError('MASE login response has invalid actor metadata.', 'invalid-response');
+  const nullable = (key: string) => actor[key] === null || typeof actor[key] === 'string' ? actor[key] as string | null : (() => { throw new MASEApiError(`MASE actor field ${key} is invalid.`, 'invalid-response'); })();
+  const parsedActor: MASEActorMetadata = { actorType: actor.actorType, id: actor.id, organizationId: actor.organizationId, email: nullable('email'), firstName: nullable('firstName'), lastName: nullable('lastName') };
+  if (actor.actorType === 'patient') parsedActor.clientNumber = nullable('clientNumber');
+  else { parsedActor.role = nullable('role'); parsedActor.fullName = nullable('fullName'); }
+  if (typeof raw.accessToken !== 'string' || !raw.accessToken.trim() || raw.tokenType !== 'Bearer' || typeof raw.expiresIn !== 'number' || raw.expiresIn <= 0) throw new MASEApiError('MASE login response has invalid token fields.', 'invalid-response');
+  if (typeof raw.refreshToken !== 'string' || !raw.refreshToken.trim()) throw new MASEApiError('MASE login response is missing refreshToken.', 'invalid-response');
+  return { accessToken: raw.accessToken, refreshToken: raw.refreshToken as string | undefined, tokenType: raw.tokenType, expiresIn: raw.expiresIn, actor: parsedActor };
+}
+function parseRefresh(value: unknown): AuthResponse {
+  const raw = object(value);
+  if (typeof raw.accessToken !== 'string' || !raw.accessToken.trim() || raw.tokenType !== 'Bearer' || typeof raw.expiresIn !== 'number' || raw.expiresIn <= 0) throw new MASEApiError('MASE refresh response has invalid token fields.', 'invalid-response');
+  if (raw.refreshToken != null && typeof raw.refreshToken !== 'string') throw new MASEApiError('MASE refresh token is invalid.', 'invalid-response');
+  return { accessToken: raw.accessToken, refreshToken: raw.refreshToken as string | undefined, tokenType: raw.tokenType, expiresIn: raw.expiresIn, actor: undefined as never };
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MASEApiError('MASE returned an invalid response.', 'invalid-response');
+  return value as Record<string, unknown>;
+}
+function requiredString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new MASEApiError(`MASE response is missing ${field}.`, 'invalid-response');
+  return value;
+}
+function parseCheckIn(value: unknown): CheckInStatus {
+  const raw = object(value);
+  if (raw.success !== true || typeof raw.queueId !== 'string' || !raw.queueId.trim() || (raw.queuePosition !== undefined && (typeof raw.queuePosition !== 'number' || !Number.isFinite(raw.queuePosition))) || typeof raw.checkInTime !== 'string' || !raw.checkInTime.trim() || (raw.appointmentId !== undefined && raw.appointmentId !== null && typeof raw.appointmentId !== 'string')) throw new MASEApiError('MASE returned an invalid check-in response.', 'invalid-response');
+  if (typeof raw.status !== 'string') throw new MASEApiError('MASE check-in response is missing status.', 'invalid-response');
+  const status = raw.status.toLowerCase();
+  const mapped: Record<string, CheckInStatus> = { waiting: 'Waiting', called: 'Ready', 'en-route': 'Ready', 'with-staff': 'In Session', 'return-later': 'Waiting', completed: 'Completed', checked_in: 'Checked In' };
+  if (!mapped[status]) throw new MASEApiError('MASE returned an unknown check-in status.', 'invalid-response');
+  return mapped[status];
+}
+function parseMessage(value: unknown): ConversationMessage {
+  const raw = object(object(value).message ?? value);
+  const timestamp = raw.createdAt ?? raw.created_at;
+  if (typeof timestamp !== 'string') throw new MASEApiError('MASE message is missing createdAt.', 'invalid-response');
+  if (raw.isRead != null && typeof raw.isRead !== 'boolean' || raw.is_read != null && typeof raw.is_read !== 'boolean') throw new MASEApiError('MASE message read state is invalid.', 'invalid-response');
+  const direction = raw.direction === 'incoming' || raw.direction === 'outgoing'
+    ? raw.direction
+    : typeof raw.recipientId === 'string' || typeof raw.recipient_id === 'string' ? 'outgoing' : undefined;
+  return {
+    id: requiredString(raw.id, 'message id'), body: requiredString(raw.body, 'message body'),
+    sender: String(raw.senderType ?? raw.sender_type ?? '').toLowerCase() === 'staff' ? 'care-team' : direction === 'outgoing' ? 'patient' : 'care-team',
+    timestamp,
+    state: raw.isRead === true || raw.is_read === true ? 'read' : 'sent',
+    senderId: typeof raw.senderId === 'string' ? raw.senderId : typeof raw.sender_id === 'string' ? raw.sender_id : undefined,
+    recipientId: typeof raw.recipientId === 'string' ? raw.recipientId : typeof raw.recipient_id === 'string' ? raw.recipient_id : undefined,
+    direction,
+    counterpartId: direction === 'outgoing'
+      ? (typeof raw.recipientId === 'string' ? raw.recipientId : typeof raw.recipient_id === 'string' ? raw.recipient_id : undefined)
+      : (typeof raw.senderId === 'string' ? raw.senderId : typeof raw.sender_id === 'string' ? raw.sender_id : undefined),
+  };
+}
+function parseAction(value: unknown, appointmentId: string): EVVActionResult {
+  const raw = object(value);
+  if (raw.success !== true || typeof raw.status !== 'string' || !raw.status) throw new MASEApiError('MASE returned an invalid EVV action response.', 'invalid-response');
+  return { appointmentId, status: raw.status, success: true };
+}
+function parseMessages(value: unknown): ConversationMessage[] {
+  const rows = object(value).messages;
+  if (!Array.isArray(rows)) throw new MASEApiError('MASE response is missing messages.', 'invalid-response');
+  return rows.map(parseMessage);
+}
+function parseVisit(value: unknown): FieldVisit {
+  const raw = object(object(value).state ?? value);
+  const id = requiredString(raw.appointmentId ?? raw.id, 'appointmentId');
+  const evv = object(raw.evv ?? {});
+  if (typeof evv.clockedIn !== 'boolean' || typeof evv.clockedOut !== 'boolean') throw new MASEApiError('MASE returned invalid EVV state.', 'invalid-response');
+  if (!Array.isArray(evv.tasks)) throw new MASEApiError('MASE returned no EVV task list.', 'invalid-response');
+  if (raw.patientName != null && typeof raw.patientName !== 'string' || raw.appointmentType != null && typeof raw.appointmentType !== 'string' || raw.appointmentDate != null && typeof raw.appointmentDate !== 'string' || raw.appointmentTime != null && typeof raw.appointmentTime !== 'string' || raw.visitMode != null && typeof raw.visitMode !== 'string') throw new MASEApiError('MASE returned invalid EVV visit fields.', 'invalid-response');
+  return {
+    id, patientLabel: raw.patientName ?? 'Assigned patient',
+    visitType: raw.appointmentType ?? 'EVV visit',
+    scheduledLabel: [raw.appointmentDate, raw.appointmentTime].filter((item): item is string => typeof item === 'string').join(' · '),
+    locationLabel: raw.visitMode ?? 'Location verified at clock-in',
+    status: evv.clockedOut ? 'Completed' : evv.clockedIn ? 'In progress' : 'Assigned',
+    requiresLocation: true,
+    tasks: evv.tasks.map((task, index) => {
+      const item = object(task);
+      if (typeof item.id !== 'string' || typeof item.required !== 'boolean' || typeof item.completed !== 'boolean') throw new MASEApiError('MASE returned invalid EVV task data.', 'invalid-response');
+      return { id: item.id, label: typeof item.label === 'string' ? item.label : `Task ${index + 1}`, required: item.required, completed: item.completed };
+    }),
+  };
+}
+function parseVisits(value: unknown): FieldVisit[] {
+  const rows = object(value).visits;
+  if (!Array.isArray(rows)) throw new MASEApiError('MASE response is missing visits.', 'invalid-response');
+  return rows.map(parseVisit);
+}
 
 const mockState = {
   checkInStatus: 'Not Checked In' as CheckInStatus,
@@ -82,6 +186,7 @@ const mockState = {
       locationLabel: 'Location available after check-in',
       status: 'Assigned' as const,
       requiresLocation: true,
+      tasks: [],
     },
   ] as FieldVisit[],
   devices: [
@@ -130,6 +235,9 @@ const mockState = {
 };
 
 export class MockMASEApi implements MASEApi {
+  async login(actorType: 'patient' | 'staff') {
+    return { actorType, id: 'mock-user', organizationId: 'mock-org', email: null, firstName: 'Jordan', lastName: null };
+  }
   async getProfile() {
     await wait();
     return {
@@ -161,6 +269,11 @@ export class MockMASEApi implements MASEApi {
     await wait(500);
     mockState.checkInStatus = 'Checked In';
     return mockState.checkInStatus;
+  }
+
+  async biometricCheckIn() {
+    await wait();
+    return { verified: true };
   }
 
   async getTakeHomeEvent() {
@@ -257,15 +370,15 @@ export class MockMASEApi implements MASEApi {
     const visit = mockState.fieldVisits.find((item) => item.id === visitId);
     if (!visit) throw new Error('Field visit was not found.');
     visit.status = 'In progress';
-    return { ...visit };
+    return { success: true as const, appointmentId: visit.id, status: 'clocked_in' };
   }
 
-  async completeFieldVisit(visitId: string, _notes: string) {
+  async completeFieldVisit(visitId: string, _tasks: Array<{ id: string; required: boolean; completed: boolean }>, _location?: { latitude: number; longitude: number }) {
     await wait(500);
     const visit = mockState.fieldVisits.find((item) => item.id === visitId);
     if (!visit) throw new Error('Field visit was not found.');
     visit.status = 'Completed';
-    return { ...visit };
+    return { success: true as const, appointmentId: visit.id, status: 'clocked_out' };
   }
 
   async getIntake() {
@@ -309,7 +422,7 @@ export class MockMASEApi implements MASEApi {
     void id;
   }
 
-  async setSession(_token: string) {}
+  async setSession(_token: string, _refreshToken?: string) {}
 
   async clearSession() {}
 }
@@ -317,30 +430,56 @@ export class MockMASEApi implements MASEApi {
 export class HttpMASEApi implements MASEApi {
   constructor(private readonly baseUrl: string) {}
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+  private unsupported<T>(name: string): Promise<T> {
+    return Promise.reject(new MASEApiError(`MASE V1 does not provide ${name}.`, 'contract-unsupported'));
+  }
+
+  private async request(path: string, init?: RequestInit, retry = true): Promise<unknown> {
     if (!this.baseUrl) throw new MASEApiError(missingApiConfigurationMessage, 'configuration');
     if (config.environment !== 'development' && !/^https:\/\//i.test(this.baseUrl)) {
       throw new MASEApiError(invalidApiConfigurationMessage, 'configuration');
     }
     const token = await sessionStore.getAccessToken();
-    if (!token) throw new MASEApiError('A signed-in MASE session is required.', 'unauthenticated', 401);
+    const publicAuthRoute = path === MASE_ENDPOINTS.login || path === MASE_ENDPOINTS.refresh;
+    if (!token && !publicAuthRoute) throw new MASEApiError('A signed-in MASE session is required.', 'unauthenticated', 401);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}${path}`, {
         ...init,
         signal: controller.signal,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...init?.headers },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers },
       });
-      if (response.status === 401 || response.status === 403) {
-        await sessionStore.clearIfMatches(token).catch(() => undefined);
-        throw new MASEApiError('Your MASE session is no longer authorized.', 'unauthenticated', response.status);
+      if (response.status === 401 && retry && path !== MASE_ENDPOINTS.login && path !== MASE_ENDPOINTS.refresh) {
+        const refreshToken = await sessionStore.getRefreshToken();
+        if (refreshToken) {
+          try {
+            const refreshed = parseRefresh(await this.request(MASE_ENDPOINTS.refresh, {
+              method: 'POST', body: JSON.stringify({ refreshToken }),
+            }, false));
+            await sessionStore.setTokens(refreshed.accessToken, refreshed.refreshToken);
+            return this.request(path, init, false);
+          } catch {
+            if (token) await sessionStore.clearIfMatches(token).catch(() => undefined);
+          }
+        } else {
+          if (token) await sessionStore.clearIfMatches(token).catch(() => undefined);
+        }
       }
-      if (!response.ok) throw new MASEApiError(`MASE API request failed with status ${response.status}.`, 'http', response.status);
-      if (response.status === 204) return undefined as T;
+      if (response.status === 401 || response.status === 403) {
+        let message = 'Your MASE session is no longer authorized.';
+        try { const payload = await response.clone().json(); if (payload && typeof payload.error === 'string') message = payload.error; } catch { /* safe fallback */ }
+        throw new MASEApiError(message, 'unauthenticated', response.status);
+      }
+      if (!response.ok) {
+        let message = `MASE API request failed with status ${response.status}.`;
+        try { const payload = await response.json(); if (payload && typeof payload.error === 'string') message = payload.error; } catch { /* preserve safe fallback */ }
+        throw new MASEApiError(message, response.status === 401 || response.status === 403 ? 'unauthenticated' : 'http', response.status);
+      }
+      if (response.status === 204) return undefined;
       const contentType = response.headers.get('content-type') ?? '';
       if (!contentType.includes('application/json')) throw new MASEApiError('MASE API returned an unsupported response.', 'invalid-response', response.status);
-      return (await response.json()) as T;
+      return await response.json();
     } catch (error) {
       if (error instanceof MASEApiError) throw error;
       if (error instanceof Error && error.name === 'AbortError') throw new MASEApiError('MASE API request timed out. Try again.', 'timeout');
@@ -350,59 +489,56 @@ export class HttpMASEApi implements MASEApi {
     }
   }
 
-  getProfile = () => this.request<UserProfile>(MASE_ENDPOINTS.profile);
-  getNextAppointment = () => this.request<Appointment | null>(MASE_ENDPOINTS.appointmentsNext);
-  getCheckInStatus = (appointmentId: string) =>
-    this.request<CheckInStatus>(MASE_ENDPOINTS.appointmentCheckIn(appointmentId));
-  submitCheckIn = (appointmentId: string) =>
-    this.request<CheckInStatus>(MASE_ENDPOINTS.appointmentCheckIn(appointmentId), { method: 'POST' });
-  getTakeHomeEvent = () => this.request<TakeHomeEvent | null>(MASE_ENDPOINTS.takeHomeEligible);
-  validateTakeHomeCode = (eventId: string, code: string) =>
-    this.request<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>(
-      MASE_ENDPOINTS.takeHomeValidate(eventId),
-      { method: 'POST', body: JSON.stringify({ code }) },
-    );
-  submitIdentityVerification = (eventId: string) =>
-    this.request<'Verified' | 'Identity Verification Failed'>(
-      MASE_ENDPOINTS.takeHomeIdentity(eventId),
-      { method: 'POST' },
-    );
-  getMessages = () => this.request<ConversationMessage[]>(MASE_ENDPOINTS.messages);
-  sendMessage = (body: string) =>
-    this.request<ConversationMessage>(MASE_ENDPOINTS.messages, {
-      method: 'POST',
-      body: JSON.stringify({ body }),
+  login = async (actorType: 'patient' | 'staff', email: string, password: string) => {
+    const response = parseAuth(await this.request(MASE_ENDPOINTS.login, {
+      method: 'POST', body: JSON.stringify({ actorType, email, password }),
+    }, false));
+    await sessionStore.setTokens(response.accessToken, response.refreshToken, response.actor);
+    return response.actor;
+  };
+  getProfile = () => this.unsupported<UserProfile>('profile');
+  getNextAppointment = () => this.unsupported<Appointment | null>('appointment lookup');
+  getCheckInStatus = (_appointmentId: string) => this.unsupported<CheckInStatus>('check-in status lookup');
+  submitCheckIn = (appointmentId?: string) => this.request(MASE_ENDPOINTS.checkin, { method: 'POST', body: JSON.stringify(appointmentId ? { appointmentId } : {}) }).then(parseCheckIn);
+  biometricCheckIn = (imageData: string, doseId?: string) =>
+    this.request(MASE_ENDPOINTS.biometricCheckin, { method: 'POST', body: JSON.stringify({ imageData, doseId }) }).then((value) => {
+      const raw = object(value);
+      if (typeof raw.verified !== 'boolean') throw new MASEApiError('MASE response is missing verified.', 'invalid-response');
+      return { verified: raw.verified, confidence: typeof raw.confidence === 'number' ? raw.confidence : undefined };
     });
-  getNotifications = () => this.request<AppNotification[]>(MASE_ENDPOINTS.notifications);
-  getFieldVisits = () => this.request<FieldVisit[]>(MASE_ENDPOINTS.fieldVisits);
-  getDevices = () => this.request<DeviceRecord[]>(MASE_ENDPOINTS.devices);
-  startFieldVisit = (visitId: string, location?: { latitude: number; longitude: number }) =>
-    this.request<FieldVisit>(MASE_ENDPOINTS.fieldVisitStart(visitId), {
-      method: 'POST',
-      body: JSON.stringify({ location }),
+  getTakeHomeEvent = () => this.unsupported<TakeHomeEvent | null>('take-home retrieval');
+  validateTakeHomeCode = () => this.unsupported<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>('take-home validation');
+  submitIdentityVerification = () => this.unsupported<'Verified' | 'Identity Verification Failed'>('identity verification');
+  getMessages = () => this.request(MASE_ENDPOINTS.messages).then(parseMessages);
+  sendMessage = (body: string, recipientId?: string) => this.request(MASE_ENDPOINTS.messages, { method: 'POST', body: JSON.stringify({ recipientId, body }) }).then(parseMessage);
+  getNotifications = () => this.unsupported<AppNotification[]>('notifications');
+  getFieldVisits = () => this.request(MASE_ENDPOINTS.evvVisits).then(parseVisits);
+  getDevices = () => this.unsupported<DeviceRecord[]>('wearables');
+  startFieldVisit = (appointmentId: string, location?: { latitude: number; longitude: number }) =>
+    this.request(MASE_ENDPOINTS.evvClockIn, { method: 'POST', body: JSON.stringify({ appointmentId, ...location }) }).then((value) => parseAction(value, appointmentId));
+  completeFieldVisit = (appointmentId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }) => {
+    if (!location) return this.unsupported<EVVActionResult>('EVV clock-out without a live location');
+    const normalizedTasks = tasks.map((task) => ({ id: task.id, required: task.required, completed: task.completed }));
+    return this.request(MASE_ENDPOINTS.evvClockOut, { method: 'POST', body: JSON.stringify({ appointmentId, tasks: normalizedTasks, ...location }) }).then((value) => parseAction(value, appointmentId));
+  };
+  getIntake = () => this.unsupported<PatientIntake | null>('intake');
+  saveIntakeDraft = () => this.unsupported<IntakeMutationResult>('intake');
+  submitIntake = () => this.unsupported<IntakeMutationResult>('intake');
+  getTelehealthSession = (appointmentId?: string) => {
+    if (!appointmentId) return this.unsupported<TelehealthSession>('telehealth without appointmentId');
+    return this.request(`${MASE_ENDPOINTS.telehealth}?appointmentId=${encodeURIComponent(appointmentId)}`).then((value) => {
+      const raw = object(value);
+      const joinUrl = raw.joinUrl;
+      if (typeof joinUrl !== 'string' || !joinUrl) throw new MASEApiError('MASE response is missing joinUrl.', 'invalid-response');
+      return { url: joinUrl, provider: typeof raw.provider === 'string' ? raw.provider : undefined };
     });
-  completeFieldVisit = (visitId: string, notes: string) =>
-    this.request<FieldVisit>(MASE_ENDPOINTS.fieldVisitComplete(visitId), {
-      method: 'POST',
-      body: JSON.stringify({ notes }),
+  };
+  registerPushToken = () => this.unsupported<void>('push registration');
+  markNotificationRead = (messageId: string) =>
+    this.request(`${MASE_ENDPOINTS.messages}?id=${encodeURIComponent(messageId)}`, { method: 'PATCH' }).then((value) => {
+      const raw = object(value); if (raw.success !== true) throw new MASEApiError('MASE returned an invalid message update.', 'invalid-response'); parseMessage(raw.message);
     });
-  getIntake = () => this.request<PatientIntake | null>(MASE_ENDPOINTS.intakeAssigned);
-  saveIntakeDraft = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
-    this.request<IntakeMutationResult>(MASE_ENDPOINTS.intakeDraft(intakeId), {
-      method: 'PUT',
-      body: JSON.stringify({ version, answers }),
-    });
-  submitIntake = (intakeId: string, version: string, answers: IntakeAnswerMap) =>
-    this.request<IntakeMutationResult>(MASE_ENDPOINTS.intakeSubmit(intakeId), {
-      method: 'POST',
-      body: JSON.stringify({ version, answers, confirmation: true }),
-    });
-  getTelehealthSession = () => this.request<TelehealthSession>(MASE_ENDPOINTS.telehealthSession, { method: 'POST' });
-  registerPushToken = (registration: PushTokenRegistration) =>
-    this.request<void>(MASE_ENDPOINTS.pushTokens, { method: 'POST', body: JSON.stringify(registration) });
-  markNotificationRead = (notificationId: string) =>
-    this.request<void>(MASE_ENDPOINTS.notificationRead(notificationId), { method: 'POST' });
-  setSession = (token: string) => sessionStore.setAccessToken(token);
+  setSession = (token: string, refreshToken?: string) => sessionStore.setTokens(token, refreshToken);
   clearSession = () => sessionStore.clear();
 }
 

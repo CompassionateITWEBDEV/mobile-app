@@ -4,7 +4,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { Platform } from 'react-native';
 import { config } from '@/config/env';
 import { maseApi } from '@/services/maseApi';
-import { subscribeToSession } from '@/services/session';
+import { sessionStore, subscribeToSession, type MASEActorMetadata } from '@/services/session';
 import type {
   Appointment,
   AppNotification,
@@ -22,6 +22,7 @@ import type {
 
 interface AppContextValue {
   hydrated: boolean;
+  hasSession: boolean;
   role: UserRole;
   profile: UserProfile;
   appointment: Appointment | null;
@@ -37,16 +38,17 @@ interface AppContextValue {
   setRole: (role: UserRole) => Promise<void>;
   refreshData: () => Promise<void>;
   checkIn: () => Promise<void>;
-  sendMessage: (body: string) => Promise<void>;
+  sendMessage: (body: string, recipientId?: string) => Promise<void>;
   validateTakeHome: (code: string) => Promise<'Verified' | 'Wrong Bottle' | 'Bottle Not Assigned'>;
   completeIdentityCheck: () => Promise<'Verified' | 'Identity Verification Failed'>;
   startFieldVisit: (visitId: string, location?: { latitude: number; longitude: number }) => Promise<void>;
-  completeFieldVisit: (visitId: string, notes: string) => Promise<void>;
+  completeFieldVisit: (visitId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }) => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   refreshCheckInStatus: () => Promise<void>;
   saveIntakeDraft: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
   submitIntake: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
   endSession: () => Promise<void>;
+  signIn: (actorType: UserRole, email: string, password: string) => Promise<void>;
 }
 
 const defaultProfile: UserProfile = {
@@ -55,11 +57,20 @@ const defaultProfile: UserProfile = {
   organizationLabel: 'MASE Behavioral Health',
   permissions: [],
 };
+function profileFromActor(actor: MASEActorMetadata): UserProfile {
+  return {
+    firstName: actor.firstName ?? actor.fullName ?? 'Signed in',
+    role: actor.actorType,
+    organizationLabel: actor.organizationId,
+    permissions: [],
+  };
+}
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
+  const [hasSession, setHasSession] = useState(config.isMockMode);
   const [role, setRoleState] = useState<UserRole>('patient');
   const [profile, setProfile] = useState<UserProfile>(defaultProfile);
   const [appointment, setAppointment] = useState<Appointment | null>(null);
@@ -92,6 +103,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsRefreshing(true);
     setLastError(null);
     try {
+      if (!config.isMockMode) {
+        const nextMessages = await maseApi.getMessages();
+        const nextVisits = selectedRole === 'staff' ? await maseApi.getFieldVisits() : [];
+        if (generation !== sessionGeneration.current) return;
+        setMessages(nextMessages);
+        setFieldVisits(nextVisits);
+        setNotifications([]);
+        setDevices([]);
+        setAppointment(null);
+        setTakeHomeEvent(null);
+        setIntake(null);
+        return;
+      }
       const nextProfile = await maseApi.getProfile();
       const effectiveProfile = config.isMockMode ? { ...nextProfile, role: selectedRole } : nextProfile;
       const effectiveRole = effectiveProfile.role;
@@ -135,6 +159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!hasSession) {
         sessionGeneration.current += 1;
         if (!config.isMockMode) purgeClinicalState();
+        if (!config.isMockMode) setHasSession(false);
       }
     });
   }, []);
@@ -146,14 +171,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await SecureStore.deleteItemAsync('mase-session-state');
       }
       const initialRole = savedRole === 'staff' ? 'staff' : 'patient';
-      setRoleState(initialRole);
-      await refreshDataForRole(initialRole);
+      if (config.isMockMode) {
+        setRoleState(initialRole);
+        await refreshDataForRole(initialRole);
+      } else {
+        const accessToken = await sessionStore.getAccessToken();
+        const actor = await sessionStore.getActorMetadata();
+        if (accessToken && actor) {
+          setHasSession(true);
+          setRoleState(actor.actorType);
+          setProfile(profileFromActor(actor));
+          await refreshDataForRole(actor.actorType);
+        } else { await sessionStore.clear(); setHasSession(false); }
+      }
       setHydrated(true);
     };
     void bootstrap();
   }, []);
 
+  const signIn = async (actorType: UserRole, email: string, password: string) => {
+    const generation = ++sessionGeneration.current;
+    const actor = await maseApi.login(actorType, email, password);
+    if (generation !== sessionGeneration.current) return;
+    setRoleState(actor.actorType);
+    setHasSession(true);
+    setProfile(profileFromActor(actor));
+    await refreshDataForRole(actor.actorType);
+  };
+
   const setRole = async (nextRole: UserRole) => {
+    if (!config.isMockMode) throw new Error('MASE V1 role is supplied by the authenticated actor.');
     if (nextRole === role) return;
     const generation = sessionGeneration.current;
     const nextIntake = nextRole === 'patient' ? await maseApi.getIntake() : null;
@@ -165,6 +212,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const checkIn = async () => {
+    if (!config.isMockMode && !appointment) {
+      const generation = sessionGeneration.current;
+      const status = await maseApi.submitCheckIn();
+      if (generation === sessionGeneration.current) setCheckInStatus(status);
+      return;
+    }
     if (!appointment) return;
     const generation = sessionGeneration.current;
     const status = await maseApi.submitCheckIn(appointment.id);
@@ -178,19 +231,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (generation === sessionGeneration.current) setCheckInStatus(status);
   };
 
-  const sendMessage = async (body: string) => {
+  const sendMessage = async (body: string, recipientId?: string) => {
     if (!body.trim()) return;
     const generation = sessionGeneration.current;
-    const sent = await maseApi.sendMessage(body.trim());
+    if (config.isMockMode) {
+      const generation = sessionGeneration.current;
+      const sent = await maseApi.sendMessage(body.trim());
+      if (generation === sessionGeneration.current) setMessages((current) => [...current, sent]);
+      return;
+    }
+    if (!recipientId) throw new Error('MASE V1 needs an explicitly selected recipient or conversation assignment.');
+    const sent = await maseApi.sendMessage(body.trim(), recipientId);
     if (generation === sessionGeneration.current) setMessages((current) => [...current, sent]);
   };
 
   const validateTakeHome = async (code: string) => {
+    if (!config.isMockMode) throw new Error('MASE V1 take-home verification is unavailable.');
     if (!takeHomeEvent) return 'Wrong Bottle' as const;
     return maseApi.validateTakeHomeCode(takeHomeEvent.id, code);
   };
 
   const completeIdentityCheck = async () => {
+    if (!config.isMockMode) throw new Error('MASE V1 identity verification is unavailable.');
     if (!takeHomeEvent) return 'Identity Verification Failed' as const;
     const generation = sessionGeneration.current;
     const result = await maseApi.submitIdentityVerification(takeHomeEvent.id);
@@ -200,17 +262,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const startFieldVisit = async (visitId: string, location?: { latitude: number; longitude: number }) => {
     const generation = sessionGeneration.current;
-    const updated = await maseApi.startFieldVisit(visitId, location);
+    await maseApi.startFieldVisit(visitId, location);
     if (generation === sessionGeneration.current) {
-      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? { ...visit, status: 'In progress' } : visit)));
     }
   };
 
-  const completeFieldVisit = async (visitId: string, notes: string) => {
+  const completeFieldVisit = async (visitId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }) => {
     const generation = sessionGeneration.current;
-    const updated = await maseApi.completeFieldVisit(visitId, notes);
+    await maseApi.completeFieldVisit(visitId, tasks, location);
     if (generation === sessionGeneration.current) {
-      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? updated : visit)));
+      setFieldVisits((current) => current.map((visit) => (visit.id === visitId ? { ...visit, status: 'Completed' } : visit)));
     }
   };
 
@@ -253,6 +315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       hydrated,
+        hasSession,
       role,
       profile,
       appointment,
@@ -278,9 +341,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveIntakeDraft,
       submitIntake,
       endSession,
+      signIn,
     }),
     [
       hydrated,
+      hasSession,
       role,
       profile,
       appointment,
@@ -293,6 +358,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       intake,
       isRefreshing,
       lastError,
+      signIn,
     ],
   );
 
