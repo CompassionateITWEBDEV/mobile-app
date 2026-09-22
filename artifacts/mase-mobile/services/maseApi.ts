@@ -526,8 +526,7 @@ export class HttpMASEApi implements MASEApi {
   submitIntake = () => this.unsupported<IntakeMutationResult>('intake');
   getTelehealthSession = (appointmentId?: string) => {
     if (!appointmentId) return this.unsupported<TelehealthSession>('telehealth without appointmentId');
-    return this.request(`${MASE_ENDPOINTS.telehealth}?appointmentId=${encodeURIComponent(appointmentId)}`).then((value) => {
-      const raw = object(value);
+    return this.request(MASE_ENDPOINTS.telehealth, { method: 'POST', body: JSON.stringify({ appointmentId }) }).then((value) => {      const raw = object(value);
       const joinUrl = raw.joinUrl;
       if (typeof joinUrl !== 'string' || !joinUrl) throw new MASEApiError('MASE response is missing joinUrl.', 'invalid-response');
       return { url: joinUrl, provider: typeof raw.provider === 'string' ? raw.provider : undefined };
