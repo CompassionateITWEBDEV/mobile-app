@@ -8,4 +8,7 @@ export const MASE_ENDPOINTS = {
   evvVisits: '/api/v1/mobile/evv/visits',
   evvClockIn: '/api/v1/mobile/evv/clock-in',
   evvClockOut: '/api/v1/mobile/evv/clock-out',
+  intakePatients: '/api/v1/mobile/intake/patients',
+  intakeProgress: '/api/v1/mobile/intake/progress',
+  intakeSetupFields: '/api/v1/mobile/intake/setup-fields',
 } as const;

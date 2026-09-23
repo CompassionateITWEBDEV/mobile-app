@@ -51,7 +51,7 @@ export interface MASEApi {
   getDevices(): Promise<DeviceRecord[]>;
   startFieldVisit(visitId: string, location?: { latitude: number; longitude: number }): Promise<EVVActionResult>;
   completeFieldVisit(visitId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }): Promise<EVVActionResult>;
-  getIntake(): Promise<PatientIntake | null>;
+  getIntake(patientId?: string): Promise<PatientIntake | null>;
   saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
   submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
   getTelehealthSession(appointmentId?: string): Promise<TelehealthSession>;
@@ -521,9 +521,8 @@ export class HttpMASEApi implements MASEApi {
     const normalizedTasks = tasks.map((task) => ({ id: task.id, required: task.required, completed: task.completed }));
     return this.request(MASE_ENDPOINTS.evvClockOut, { method: 'POST', body: JSON.stringify({ appointmentId, tasks: normalizedTasks, ...location }) }).then((value) => parseAction(value, appointmentId));
   };
-  getIntake = () => this.unsupported<PatientIntake | null>('intake');
-  saveIntakeDraft = () => this.unsupported<IntakeMutationResult>('intake');
-  submitIntake = () => this.unsupported<IntakeMutationResult>('intake');
+getIntake = async (patientId?: string): Promise<PatientIntake | null> => { let path = MASE_ENDPOINTS.intakePatients; if (patientId) path = MASE_ENDPOINTS.intakeProgress + "?patient_id=" + encodeURIComponent(patientId); const raw = await this.request(path, { method: "GET" }); if (patientId) return raw as PatientIntake; const record = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>; const patients = Array.isArray(raw) ? raw : Array.isArray(record.patients) ? record.patients : Array.isArray(record.data) ? record.data : []; return (patients[0] as PatientIntake | undefined) || null; };
+  private saveOrSubmitIntake = async (intakeId: string, version: string, answers: IntakeAnswerMap, submit: boolean): Promise<IntakeMutationResult> => {    const raw = await this.request(MASE_ENDPOINTS.intakeProgress, { method: "POST", body: JSON.stringify({ patient_id: intakeId, status: submit ? "active" : undefined, orientation_progress: submit ? 100 : undefined, completed_items: submit ? Object.keys(answers) : undefined, assessment_data: answers, workspace_state: { version, answers } }) });    return { ...(raw as Record<string, unknown>), intake: { id: intakeId, version, status: submit ? "ready-for-review" : "in-progress", title: "Patient Intake", completionPercentage: submit ? 100 : 0, sections: [], savedAnswers: answers }, validation: [] } as IntakeMutationResult;  };  saveIntakeDraft = (intakeId: string, version: string, answers: IntakeAnswerMap) => this.saveOrSubmitIntake(intakeId, version, answers, false);  submitIntake = (intakeId: string, version: string, answers: IntakeAnswerMap) => this.saveOrSubmitIntake(intakeId, version, answers, true);
   getTelehealthSession = (appointmentId?: string) => {
     if (!appointmentId) return this.unsupported<TelehealthSession>('telehealth without appointmentId');
     return this.request(MASE_ENDPOINTS.telehealth, { method: 'POST', body: JSON.stringify({ appointmentId }) }).then((value) => {      const raw = object(value);
