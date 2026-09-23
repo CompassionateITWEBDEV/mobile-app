@@ -8,7 +8,8 @@
     "build": "node scripts/build.js",
     "serve": "node server/serve.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:role-switch": "node --test scripts/role-switch-regression.test.mjs"
+    "test:role-switch": "node --test scripts/role-switch-regression.test.mjs",
+    "test:bps": "node --test scripts/bps-regression.test.mjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

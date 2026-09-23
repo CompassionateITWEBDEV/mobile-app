@@ -50,6 +50,7 @@ function RootLayoutNav() {
         <Stack.Screen name="(tabs)" />
         <Stack.Protected guard={role === 'patient'}>
           <Stack.Screen name="check-in" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="bio-psycho-social" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Screen name="telehealth" options={{ presentation: 'modal' }} />
       </Stack.Protected>

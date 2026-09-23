@@ -127,3 +127,11 @@ export interface TelehealthSession {
   expiresAt?: string;
   provider?: string;
 }
+
+export interface BioPsychoSocialDraft {
+  social?: Record<string, string>;
+  cultural?: Record<string, string>;
+  biological?: Record<string, string>;
+  psychological?: Record<string, string>;
+  [key: string]: unknown;
+}

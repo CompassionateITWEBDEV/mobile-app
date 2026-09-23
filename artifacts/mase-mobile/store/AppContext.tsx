@@ -18,6 +18,7 @@ import type {
   PatientIntake,
   IntakeAnswerMap,
   IntakeMutationResult,
+  BioPsychoSocialDraft,
 } from '@/types/mase';
 
 interface AppContextValue {
@@ -33,6 +34,8 @@ interface AppContextValue {
   fieldVisits: FieldVisit[];
   devices: DeviceRecord[];
   intake: PatientIntake | null;
+  bioPsychoSocialDraft: BioPsychoSocialDraft | null;
+  bioPsychoSocialStatus: 'loading' | 'available' | 'not-available' | 'error';
   isRefreshing: boolean;
   lastError: string | null;
   setRole: (role: UserRole) => Promise<void>;
@@ -47,6 +50,7 @@ interface AppContextValue {
   refreshCheckInStatus: () => Promise<void>;
   saveIntakeDraft: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
   submitIntake: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
+  saveBioPsychoSocialDraft: (draft: BioPsychoSocialDraft) => Promise<void>;
   endSession: () => Promise<void>;
   signIn: (actorType: UserRole, email: string, password: string) => Promise<void>;
 }
@@ -81,6 +85,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [fieldVisits, setFieldVisits] = useState<FieldVisit[]>([]);
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
   const [intake, setIntake] = useState<PatientIntake | null>(null);
+  const [bioPsychoSocialDraft, setBioPsychoSocialDraft] = useState<BioPsychoSocialDraft | null>(null);
+  const [bioPsychoSocialStatus, setBioPsychoSocialStatus] = useState<'loading' | 'available' | 'not-available' | 'error'>('loading');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const sessionGeneration = useRef(0);
@@ -95,6 +101,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFieldVisits([]);
     setDevices([]);
     setIntake(null);
+    setBioPsychoSocialDraft(null);
+    setBioPsychoSocialStatus('loading');
     setIsRefreshing(false);
   };
 
@@ -104,8 +112,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLastError(null);
     try {
       if (!config.isMockMode) {
-        const nextMessages = await maseApi.getMessages();
-        const nextVisits = selectedRole === 'staff' ? await maseApi.getFieldVisits() : [];
+        const bpsRequest = selectedRole === 'patient'
+          ? maseApi.getBioPsychoSocialDraft()
+              .then((draft) => ({ status: 'available' as const, draft }))
+              .catch((error: unknown) => ({
+                status: error instanceof Error && error.message === 'This assessment is not available yet.'
+                  ? 'not-available' as const
+                  : 'error' as const,
+              }))
+          : Promise.resolve({ status: 'hidden' as const });
+        const [nextMessages, nextVisits, nextBps] = await Promise.all([
+          maseApi.getMessages(),
+          selectedRole === 'staff' ? maseApi.getFieldVisits() : Promise.resolve([]),
+          bpsRequest,
+        ]);
         if (generation !== sessionGeneration.current) return;
         setMessages(nextMessages);
         setFieldVisits(nextVisits);
@@ -114,12 +134,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setAppointment(null);
         setTakeHomeEvent(null);
         setIntake(null);
+        if (nextBps.status === 'available') {
+          setBioPsychoSocialDraft(nextBps.draft);
+          setBioPsychoSocialStatus('available');
+        } else {
+          setBioPsychoSocialDraft(null);
+          setBioPsychoSocialStatus(nextBps.status === 'hidden' ? 'loading' : nextBps.status);
+        }
         return;
       }
       const nextProfile = await maseApi.getProfile();
       const effectiveProfile = config.isMockMode ? { ...nextProfile, role: selectedRole } : nextProfile;
       const effectiveRole = effectiveProfile.role;
-      const [nextAppointment, nextTakeHomeEvent, nextMessages, nextNotifications, nextFieldVisits, nextDevices, nextIntake] =
+      const bpsPromise = effectiveRole === 'patient'
+        ? maseApi.getBioPsychoSocialDraft().catch((e: any) => {
+            if (e.message === 'This assessment is not available yet.') {
+              return 'not-available' as const;
+            }
+            throw e;
+          })
+        : Promise.resolve(null);
+
+      const [nextAppointment, nextTakeHomeEvent, nextMessages, nextNotifications, nextFieldVisits, nextDevices, nextIntake, nextBps] =
         await Promise.all([
           maseApi.getNextAppointment(),
           maseApi.getTakeHomeEvent(),
@@ -128,6 +164,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           maseApi.getFieldVisits(),
           maseApi.getDevices(),
           effectiveRole === 'patient' ? maseApi.getIntake() : Promise.resolve(null),
+          bpsPromise,
         ]);
       const nextCheckInStatus = nextAppointment
         ? await maseApi.getCheckInStatus(nextAppointment.id)
@@ -143,6 +180,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setFieldVisits(nextFieldVisits);
       setDevices(nextDevices);
       setIntake(nextIntake);
+
+      if (nextBps === 'not-available') {
+        setBioPsychoSocialDraft(null);
+        setBioPsychoSocialStatus('not-available');
+      } else if (nextBps) {
+        setBioPsychoSocialDraft(nextBps as BioPsychoSocialDraft);
+        setBioPsychoSocialStatus('available');
+      } else {
+        setBioPsychoSocialDraft(null);
+        setBioPsychoSocialStatus('loading');
+      }
     } catch (error) {
       if (generation === sessionGeneration.current) {
         setLastError(error instanceof Error ? error.message : 'Unable to refresh MASE data.');
@@ -203,11 +251,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!config.isMockMode) throw new Error('MASE V1 role is supplied by the authenticated actor.');
     if (nextRole === role) return;
     const generation = sessionGeneration.current;
-    const nextIntake = nextRole === 'patient' ? await maseApi.getIntake() : null;
+    const [nextIntake, nextBps] = await Promise.all([
+      nextRole === 'patient' ? maseApi.getIntake() : Promise.resolve(null),
+      nextRole === 'patient'
+        ? maseApi.getBioPsychoSocialDraft().catch((error: unknown) =>
+            error instanceof Error && error.message === 'This assessment is not available yet.'
+              ? 'not-available'
+              : 'error')
+        : Promise.resolve(null),
+    ]);
     if (generation !== sessionGeneration.current) return;
     setRoleState(nextRole);
     setProfile((current) => ({ ...current, role: nextRole }));
     setIntake(nextIntake);
+    if (nextBps === 'not-available') {
+      setBioPsychoSocialDraft(null);
+      setBioPsychoSocialStatus('not-available');
+    } else if (nextBps === 'error') {
+      setBioPsychoSocialDraft(null);
+      setBioPsychoSocialStatus('error');
+    } else if (nextBps) {
+      setBioPsychoSocialDraft(nextBps as BioPsychoSocialDraft);
+      setBioPsychoSocialStatus('available');
+    } else {
+      setBioPsychoSocialDraft(null);
+      setBioPsychoSocialStatus('loading');
+    }
     await AsyncStorage.setItem('mase-demo-role', nextRole);
   };
 
@@ -293,6 +362,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return updated;
   };
 
+  const saveBioPsychoSocialDraft = async (draft: BioPsychoSocialDraft) => {
+    if (role !== 'patient') throw new Error('Not authorized.');
+    const generation = sessionGeneration.current;
+    try {
+      const updated = await maseApi.saveBioPsychoSocialDraft(draft);
+      if (generation === sessionGeneration.current) {
+        setBioPsychoSocialDraft(updated);
+        setBioPsychoSocialStatus('available');
+      }
+    } catch (error) {
+      if (generation === sessionGeneration.current && error instanceof Error && error.message === 'This assessment is not available yet.') {
+        setBioPsychoSocialDraft(null);
+        setBioPsychoSocialStatus('not-available');
+      }
+      throw error;
+    }
+  };
+
   const submitIntake = async (answers: IntakeAnswerMap) => {
     if (role !== 'patient' || !intake) throw new Error('No patient intake is available.');
     const generation = sessionGeneration.current;
@@ -326,6 +413,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fieldVisits,
       devices,
       intake,
+      bioPsychoSocialDraft,
+      bioPsychoSocialStatus,
       isRefreshing,
       lastError,
       setRole,
@@ -340,6 +429,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markNotificationRead,
       saveIntakeDraft,
       submitIntake,
+      saveBioPsychoSocialDraft,
       endSession,
       signIn,
     }),
@@ -356,6 +446,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fieldVisits,
       devices,
       intake,
+      bioPsychoSocialDraft,
+      bioPsychoSocialStatus,
       isRefreshing,
       lastError,
       signIn,

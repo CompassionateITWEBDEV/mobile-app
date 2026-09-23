@@ -62,6 +62,7 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
          {!live && intake ? (
            <FeatureCard icon="file-text" title="Admission intake" description={`${intake.completionPercentage}% complete · ${intake.dueLabel ?? 'Assigned by MASE'}`} tint="primary" onPress={() => router.push('/intake' as Href)} badge={intake.status === 'submitted' ? 'Review' : intake.status === 'not-started' ? 'Start' : 'Resume'} />
         ) : null}
+         <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/bio-psycho-social')} badge="Draft" />
          {!live ? <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} /> : null}
          {!live ? <FeatureCard icon="video" title="Telehealth" description="Join an authorized MASE visit." tint="navy" onPress={() => router.push('/telehealth')} /> : null}
       </View>
