@@ -17,23 +17,23 @@ import type {
   BioPsychoSocialDraft,
 } from '@/types/mase';
 
-const PROHIBITED_KEYS = new Set([
+const PROHIBITED_KEYS = [
   'summary',
   'suicide_risk',
   'self_harm_history',
   'trauma_history',
   'mental_health_history',
-  'cognitive_functioning',
-]);
+  'cognitive_functioning'
+];
 
-function sanitizeBioPsychoSocial(data: unknown): unknown {
+function sanitizeBioPsychoSocial(data: any): any {
   if (Array.isArray(data)) {
     return data.map(sanitizeBioPsychoSocial);
   }
   if (data !== null && typeof data === 'object') {
-    const result: Record<string, unknown> = {};
+    const result: any = {};
     for (const [key, value] of Object.entries(data)) {
-      if (!PROHIBITED_KEYS.has(key)) {
+      if (!PROHIBITED_KEYS.includes(key)) {
         result[key] = sanitizeBioPsychoSocial(value);
       }
     }
@@ -42,40 +42,12 @@ function sanitizeBioPsychoSocial(data: unknown): unknown {
   return data;
 }
 
-function extractPayload(raw: unknown): unknown {
+function extractPayload(raw: any) {
   if (!raw || typeof raw !== 'object') return raw;
-  const record = raw as Record<string, unknown>;
-  if (record.draft && typeof record.draft === 'object') return record.draft;
-  if (record.assessment && typeof record.assessment === 'object') return record.assessment;
-  if (record.data && typeof record.data === 'object') return record.data;
+  if (raw.draft) return raw.draft;
+  if (raw.assessment) return raw.assessment;
+  if (raw.data) return raw.data;
   return raw;
-}
-
-function emptyBioPsychoSocialDraft(): BioPsychoSocialDraft {
-  return { social: {}, cultural: {}, biological: {}, psychological: {} };
-}
-
-function parseBioPsychoSocialDraft(raw: unknown): BioPsychoSocialDraft {
-  const sanitized = sanitizeBioPsychoSocial(extractPayload(raw));
-  if (!sanitized || typeof sanitized !== 'object' || Array.isArray(sanitized)) {
-    throw new MASEApiError('MASE returned an invalid Bio-Psycho-Social draft.', 'invalid-response');
-  }
-  const record = sanitized as Record<string, unknown>;
-  const draft: BioPsychoSocialDraft = { ...record };
-  for (const section of ['social', 'cultural', 'biological', 'psychological'] as const) {
-    const value = record[section];
-    if (value == null) {
-      draft[section] = {};
-      continue;
-    }
-    if (typeof value !== 'object' || Array.isArray(value)) {
-      throw new MASEApiError(`MASE returned an invalid ${section} draft section.`, 'invalid-response');
-    }
-    draft[section] = Object.fromEntries(
-      Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
-    );
-  }
-  return draft;
 }
 
 export interface PushTokenRegistration {
@@ -116,8 +88,6 @@ export interface MASEApi {
   getIntake(patientId?: string): Promise<PatientIntake | null>;
   saveIntakeDraft(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
   submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap): Promise<IntakeMutationResult>;
-  getBioPsychoSocialDraft(): Promise<BioPsychoSocialDraft>;
-  saveBioPsychoSocialDraft(draft: BioPsychoSocialDraft): Promise<BioPsychoSocialDraft>;
   getTelehealthSession(appointmentId?: string): Promise<TelehealthSession>;
   registerPushToken(registration: PushTokenRegistration): Promise<void>;
   markNotificationRead(notificationId: string): Promise<void>;
@@ -296,7 +266,6 @@ const mockState = {
     ],
     savedAnswers: {},
   } as PatientIntake,
-  bioPsychoSocialDraft: emptyBioPsychoSocialDraft(),
 };
 
 export class MockMASEApi implements MASEApi {
@@ -460,18 +429,6 @@ export class MockMASEApi implements MASEApi {
     return { intake: cloneIntake(mockState.intake), validation: [] };
   }
 
-  async getBioPsychoSocialDraft() {
-    await wait();
-    return parseBioPsychoSocialDraft(mockState.bioPsychoSocialDraft);
-  }
-
-  async saveBioPsychoSocialDraft(draft: BioPsychoSocialDraft) {
-    await wait(500);
-    const sanitized = parseBioPsychoSocialDraft(draft);
-    mockState.bioPsychoSocialDraft = JSON.parse(JSON.stringify(sanitized)) as BioPsychoSocialDraft;
-    return sanitized;
-  }
-
   async submitIntake(intakeId: string, version: string, answers: IntakeAnswerMap) {
     await wait(800);
     if (intakeId !== mockState.intake.id || version !== mockState.intake.version) throw new Error('This intake is no longer available. Refresh to load the current assignment.');
@@ -600,35 +557,6 @@ export class HttpMASEApi implements MASEApi {
   };
 getIntake = async (patientId?: string): Promise<PatientIntake | null> => { let path = MASE_ENDPOINTS.intakePatients; if (patientId) path = MASE_ENDPOINTS.intakeProgress + "?patient_id=" + encodeURIComponent(patientId); const raw = await this.request(path, { method: "GET" }); if (patientId) return raw as PatientIntake; const record = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>; const patients = Array.isArray(raw) ? raw : Array.isArray(record.patients) ? record.patients : Array.isArray(record.data) ? record.data : []; return (patients[0] as PatientIntake | undefined) || null; };
   private saveOrSubmitIntake = async (intakeId: string, version: string, answers: IntakeAnswerMap, submit: boolean): Promise<IntakeMutationResult> => {    const raw = await this.request(MASE_ENDPOINTS.intakeProgress, { method: "POST", body: JSON.stringify({ patient_id: intakeId, status: submit ? "active" : undefined, orientation_progress: submit ? 100 : undefined, completed_items: submit ? Object.keys(answers) : undefined, assessment_data: answers, workspace_state: { version, answers } }) });    return { ...(raw as Record<string, unknown>), intake: { id: intakeId, version, status: submit ? "ready-for-review" : "in-progress", title: "Patient Intake", completionPercentage: submit ? 100 : 0, sections: [], savedAnswers: answers }, validation: [] } as IntakeMutationResult;  };  saveIntakeDraft = (intakeId: string, version: string, answers: IntakeAnswerMap) => this.saveOrSubmitIntake(intakeId, version, answers, false);  submitIntake = (intakeId: string, version: string, answers: IntakeAnswerMap) => this.saveOrSubmitIntake(intakeId, version, answers, true);
-
-  getBioPsychoSocialDraft = async (): Promise<BioPsychoSocialDraft> => {
-    try {
-      const raw = await this.request(MASE_ENDPOINTS.bioPsychoSocial, { method: 'GET' });
-      return parseBioPsychoSocialDraft(raw);
-    } catch (e: unknown) {
-      if (e instanceof MASEApiError && e.status === 404) {
-        throw new Error('This assessment is not available yet.');
-      }
-      throw e;
-    }
-  };
-
-  saveBioPsychoSocialDraft = async (draft: BioPsychoSocialDraft): Promise<BioPsychoSocialDraft> => {
-    const sanitized = parseBioPsychoSocialDraft(draft);
-    try {
-      const raw = await this.request(MASE_ENDPOINTS.bioPsychoSocial, {
-        method: 'PUT',
-        body: JSON.stringify(sanitized),
-      });
-      return parseBioPsychoSocialDraft(raw);
-    } catch (e: unknown) {
-      if (e instanceof MASEApiError && e.status === 404) {
-        throw new Error('This assessment is not available yet.');
-      }
-      throw e;
-    }
-  };
-
   getTelehealthSession = (appointmentId?: string) => {
     if (!appointmentId) return this.unsupported<TelehealthSession>('telehealth without appointmentId');
     return this.request(MASE_ENDPOINTS.telehealth, { method: 'POST', body: JSON.stringify({ appointmentId }) }).then((value) => {      const raw = object(value);
