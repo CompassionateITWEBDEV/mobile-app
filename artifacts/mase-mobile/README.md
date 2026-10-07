@@ -1,5 +1,22 @@
 # MASE Mobile
 
+## Web and native publishing
+
+The production build must generate **both** exports:
+`pnpm --filter @workspace/mase-mobile run build`.
+Do not replace it with the native-only build script.
+
+- `/` serves the Expo web app, including the Patient / Staff sign-in screen.
+- Web routes such as `/sign-in` use the browser export's SPA fallback.
+- `/mase-mobile/` keeps the Expo Go QR landing page for browser visitors.
+- `/mase-mobile/manifest` and the native bundle/assets remain available to Expo Go.
+
+The existing mobile artifact owns both `/` and `/mase-mobile/`; API routing is
+unchanged. `pnpm --filter @workspace/mase-mobile run test:deployment` checks the
+actual generated web and native files through the production HTTP server.
+Run it after the full build and before republishing. The server deliberately
+fails startup if the web export is missing instead of publishing a QR-only app.
+
 MASE Mobile is an Android-first React Native companion for the existing MASE Behavioral Health OS. It is intentionally not a second EMR, telehealth platform, wearable backend, or medication authorization engine. MASE remains the source of truth.
 
 ## Run on Android from Windows

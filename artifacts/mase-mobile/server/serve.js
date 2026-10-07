@@ -1,10 +1,11 @@
 /**
  * Standalone production server for Expo static builds.
  *
- * Serves the output of build.js (static-build/) with two special routes:
- * - GET / or /manifest with expo-platform header → platform manifest JSON
- * - GET / without expo-platform → landing page HTML
- * Everything else falls through to static file serving from ./static-build/.
+ * Serves the Expo web export at / and the native Expo Go export at BASE_PATH.
+ * - Browser GET / → web app (Patient / Staff sign-in)
+ * - Browser GET /mase-mobile/ → Expo Go QR page
+ * - Expo-platform GET /mase-mobile/ or /mase-mobile/manifest → native manifest
+ * The web and native assets have separate roots.
  *
  * Zero external dependencies — uses only Node.js built-ins (http, fs, path).
  */
@@ -14,8 +15,9 @@ const fs = require('fs');
 const path = require('path');
 
 const STATIC_ROOT = path.resolve(__dirname, '..', 'static-build');
+const WEB_ROOT = path.resolve(__dirname, '..', 'web-build');
 const TEMPLATE_PATH = path.resolve(__dirname, 'templates', 'landing-page.html');
-const basePath = (process.env.BASE_PATH || '/').replace(/\/+$/, '');
+const basePath = (process.env.BASE_PATH || '/mase-mobile/').replace(/\/+$/, '');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -77,6 +79,7 @@ function serveManifest(platform, res) {
   const manifest = fs.readFileSync(manifestPath, 'utf-8');
   res.writeHead(200, {
     'content-type': 'application/json',
+    'cache-control': 'no-store',
     'expo-protocol-version': '1',
     'expo-sfv-version': '0',
   });
@@ -100,16 +103,24 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
   res.end(html);
 }
 
-function serveStaticFile(urlPath, res) {
-  const safePath = path.normalize(urlPath).replace(/^(\.\.(\/|\\|$))+/, '');
-  const filePath = path.join(STATIC_ROOT, safePath);
+function serveStaticFile(urlPath, res, root = STATIC_ROOT, spaFallback = false) {
+  let decodedPath;
+  try { decodedPath = decodeURIComponent(urlPath); } catch {
+    res.writeHead(400);
+    return res.end('Invalid path');
+  }
+  let filePath = path.resolve(root, `.${decodedPath}`);
 
-  if (!filePath.startsWith(STATIC_ROOT)) {
+  if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
 
+  if (spaFallback && !path.extname(decodedPath) &&
+      (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory())) {
+    filePath = path.join(root, 'index.html');
+  }
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     res.writeHead(404);
     res.end('Not Found');
@@ -119,18 +130,23 @@ function serveStaticFile(urlPath, res) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
   const content = fs.readFileSync(filePath);
-  res.writeHead(200, { 'content-type': contentType });
+  res.writeHead(200, {
+    'content-type': contentType,
+    ...(ext === '.html' ? { 'cache-control': 'no-store' } : {}),
+  });
   res.end(content);
 }
 
 const landingPageTemplate = fs.readFileSync(TEMPLATE_PATH, 'utf-8');
 const appName = getAppName();
 
-const server = http.createServer((req, res) => {
+function createServer() {
+  return http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host}`);
   let pathname = url.pathname;
 
-  if (basePath && pathname.startsWith(basePath)) {
+  const nativeRequest = basePath && (pathname === basePath || pathname.startsWith(`${basePath}/`));
+  if (nativeRequest) {
     pathname = pathname.slice(basePath.length) || '/';
   }
 
@@ -140,15 +156,23 @@ const server = http.createServer((req, res) => {
       return serveManifest(platform, res);
     }
 
-    if (pathname === '/') {
+    if (nativeRequest && pathname === '/') {
       return serveLandingPage(req, res, landingPageTemplate, appName);
     }
   }
 
-  serveStaticFile(pathname, res);
-});
+  serveStaticFile(pathname, res, nativeRequest ? STATIC_ROOT : WEB_ROOT, !nativeRequest);
+  });
+}
 
-const port = parseInt(process.env.PORT || '3000', 10);
-server.listen(port, '0.0.0.0', () => {
-  console.log(`Serving static Expo build on port ${port}`);
-});
+if (require.main === module) {
+  if (!fs.existsSync(path.join(WEB_ROOT, 'index.html'))) {
+    throw new Error('Missing Expo web export. Run the full production build before starting the server.');
+  }
+  const port = parseInt(process.env.PORT || '3000', 10);
+  createServer().listen(port, '0.0.0.0', () => {
+    console.log(`Serving Expo web app at / and native Expo Go at ${basePath}/ on port ${port}`);
+  });
+}
+
+module.exports = { createServer };
