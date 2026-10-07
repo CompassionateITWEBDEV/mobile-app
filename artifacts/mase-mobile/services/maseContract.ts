@@ -2,6 +2,7 @@ export const MASE_ENDPOINTS = {
   login: '/api/v1/mobile/auth/login',
   refresh: '/api/v1/mobile/auth/refresh',
   checkin: '/api/v1/mobile/checkin',
+  appointments: '/api/v1/mobile/appointments',
   biometricCheckin: '/api/v1/mobile/biometric-checkin',
   telehealth: '/api/v1/mobile/telehealth',
   messages: '/api/v1/mobile/messages',

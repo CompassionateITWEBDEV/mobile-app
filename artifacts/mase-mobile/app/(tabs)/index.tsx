@@ -54,8 +54,11 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
               <Feather name="map-pin" size={15} color={colors.accent} />
               <Text style={[styles.appointmentMetaText, { color: colors.accent }]}>{appointment.locationLabel}</Text>
             </View>
+            {appointment.telehealthAvailable ? (
+              <ActionButton label="Open telehealth appointment" icon="video" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} />
+            ) : null}
           </>
-        ) : <Text style={[styles.appointmentTitle, { color: colors.card }]}>No appointment scheduled</Text>}
+        ) : <Text style={[styles.appointmentTitle, { color: colors.card }]}>{live ? 'No appointment loaded' : 'No appointment scheduled'}</Text>}
       </View>
       <View style={styles.featureStack}>
         <FeatureCard icon="check-circle" title="Check in" description="Let your care team know you’ve arrived." tint="primary" onPress={() => router.push('/check-in')} badge={checkInStatus === 'Not Checked In' ? 'Ready' : 'Checked in'} />
@@ -64,7 +67,7 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
         ) : null}
          <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/bio-psycho-social')} badge="Draft" />
          {!live ? <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} /> : null}
-         {!live ? <FeatureCard icon="video" title="Telehealth" description="Join an authorized MASE visit." tint="navy" onPress={() => router.push('/telehealth')} /> : null}
+         {appointment?.telehealthAvailable ? <FeatureCard icon="video" title="Telehealth" description="Open your assigned MASE visit." tint="navy" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} /> : null}
       </View>
     </>
   );

@@ -15,6 +15,7 @@ export interface Appointment {
   timeLabel: string;
   locationLabel: string;
   eligibleForCheckIn: boolean;
+  telehealthAvailable: boolean;
 }
 
 export interface ConversationMessage {

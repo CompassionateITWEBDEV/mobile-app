@@ -39,19 +39,23 @@ Live mode uses the native sign-in screen and stores only bearer tokens in
 SecureStore (never passwords). The V1 source contract is the GitHub branch
 `v0/mase-mobile-api-v1`, rooted at `/api/v1/mobile`.
 After sign-in, only supported datasets are loaded: messages for either actor
-and assigned EVV visits for staff. Actor metadata is persisted with the token
-pair so a restart can restore the authenticated role; patient appointments,
-check-in status, and telehealth are intentionally empty until an upstream
-appointment ID is supplied.
+and assigned EVV visits for staff. Patients also load a strictly validated,
+tenant-scoped next appointment from `/api/v1/mobile/appointments`. Actor metadata
+is persisted with the token pair so a restart can restore the authenticated role.
+Appointment discovery requires the upstream backend extension in
+`integrations/mase-upstream/`; merge and deploy its pull request before rollout.
+Self check-in remains supported without an appointment. Live check-in status
+polling is not available in this contract.
 
 ### V1 support matrix
 
 Supported: login/refresh, patient check-in, biometric check-in (API adapter),
-telehealth GET by `appointmentId`, messages GET/POST/PATCH, and staff EVV
+patient appointment discovery (backend extension), telehealth GET by
+`appointmentId` with server-authorized join checks, messages GET/POST/PATCH, and staff EVV
 visits/clock-in/clock-out. Refresh responses may omit `refreshToken`; the
 existing refresh token is retained.
 
-Unavailable in this V1 contract: profile and appointment lookup, take-home
+Unavailable in this V1 contract: profile, check-in status lookup, take-home
 retrieval/validation, notifications and push registration, wearables, and
 patient intake. Live adapters fail explicitly with `contract-unsupported`;
 development mocks remain available for preview role-switch testing. There is

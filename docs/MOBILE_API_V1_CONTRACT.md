@@ -77,16 +77,34 @@ Responses:
 
 ## Telehealth
 
-### `POST /api/v1/mobile/telehealth`
+### `GET /api/v1/mobile/telehealth?appointmentId=<id>`
 
-Creates or fetches a telehealth session join link for an appointment. Works
+Fetches an actor-specific telehealth session join link for an appointment. Works
 for both **patient** and **staff** tokens.
 
-Request body: `{ "appointmentId": "string" }`
+The appointment ID is a required query parameter, preferably obtained from
+patient appointment discovery.
 
-Response: `{ "joinUrl": "string", "sessionId": "string", "provider": "zoho" }`
+Response includes `{ appointmentId, appointmentDate, appointmentTime, status,
+meetingId, providerReady, closed, joinUrl, canJoin }`. The client must require
+the matching ID, `canJoin: true`, and `closed: false` before launching the link.
 
 Backed by the existing Zoho Meeting integration (`lib/appointments/telehealth.ts`).
+
+## Patient appointment discovery
+
+### `GET /api/v1/mobile/appointments`
+
+Backend extension supplied in the appointment-discovery pull request. Requires
+a patient bearer token; filters by both token patient ID and organization ID,
+never by caller-supplied selectors. Returns `{ appointment: null }` or an
+allowlisted object with `id`, `title`, `dateLabel`, `timeLabel`, `locationLabel`,
+`eligibleForCheckIn`, and `telehealthAvailable`. Boolean flags are server-owned.
+No join URLs or clinical notes are returned. Responses are private/no-store.
+
+See `integrations/mase-upstream/docs/MOBILE_APPOINTMENT_DISCOVERY.md` for selection
+rules and rollout requirements. The authoritative backend must merge and deploy
+the extension before the live mobile client can discover assignments.
 
 ## Messaging
 

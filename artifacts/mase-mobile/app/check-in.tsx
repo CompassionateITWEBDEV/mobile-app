@@ -4,7 +4,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { ActionButton, NoticeCard, ScreenHeader, ScreenShell, StatusPill } from '@/components/mase-ui';
 import { useColors } from '@/hooks/useColors';
-import { useApp } from '@/store/AppContext';
+import { isDevelopmentMockMode, useApp } from '@/store/AppContext';
 
 export default function CheckInScreen() {
   const colors = useColors();
@@ -14,6 +14,7 @@ export default function CheckInScreen() {
   const refreshing = useRef(false);
   const terminal = checkInStatus === 'Completed';
   const checkedIn = checkInStatus !== 'Not Checked In';
+  const selfCheckIn = !isDevelopmentMockMode && Boolean(appointment && !appointment.eligibleForCheckIn);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -61,9 +62,10 @@ export default function CheckInScreen() {
         <Text style={[styles.statusBody, { color: checkedIn ? colors.mutedForeground : colors.accent }]}>{checkedIn ? 'MASE has received your arrival. Your care team will update your status here.' : 'Check in when you arrive at your appointment location.'}</Text>
         <StatusPill label={checkInStatus} tone={checkedIn ? 'success' : 'warning'} />
       </View>
-      {appointment ? <View style={[styles.details, { borderColor: colors.border, backgroundColor: colors.card }]}><Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>TODAY’S APPOINTMENT</Text><Text style={[styles.detailTitle, { color: colors.foreground }]}>{appointment.title}</Text><Text style={[styles.detailMeta, { color: colors.mutedForeground }]}>{appointment.timeLabel} · {appointment.locationLabel}</Text></View> : null}
+      {appointment ? <View style={[styles.details, { borderColor: colors.border, backgroundColor: colors.card }]}><Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>ASSIGNED APPOINTMENT</Text><Text style={[styles.detailTitle, { color: colors.foreground }]}>{appointment.title}</Text><Text style={[styles.detailMeta, { color: colors.mutedForeground }]}>{appointment.dateLabel} · {appointment.timeLabel} · {appointment.locationLabel}</Text></View> : null}
+      {selfCheckIn && !checkedIn ? <NoticeCard icon="info" title="Check in for today’s arrival" body="Your next assigned appointment is not available for check-in. You can still record today’s arrival without selecting that appointment; MASE will determine the appropriate visit." /> : null}
       <NoticeCard icon="bell" title="Stay close to your phone" body="MASE may notify you when your care team is ready. Notifications never include unnecessary health details." />
-      {!checkedIn ? <ActionButton label="Check in now" icon="check-circle" loading={loading} disabled={Boolean(appointment && !appointment.eligibleForCheckIn)} onPress={() => void submit()} /> : <ActionButton label={terminal ? 'Close' : 'Done'} icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
+      {!checkedIn ? <ActionButton label={selfCheckIn ? 'Self check in for today' : 'Check in now'} icon="check-circle" loading={loading} disabled={isDevelopmentMockMode && Boolean(appointment && !appointment.eligibleForCheckIn)} onPress={() => void submit()} /> : <ActionButton label={terminal ? 'Close' : 'Done'} icon="arrow-left" variant="secondary" onPress={() => router.back()} />}
     </ScreenShell>
   );
 }

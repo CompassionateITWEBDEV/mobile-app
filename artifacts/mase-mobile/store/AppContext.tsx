@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { Platform } from 'react-native';
 import { config } from '@/config/env';
 import { maseApi } from '@/services/maseApi';
+import { getCheckInAppointmentId } from '@/services/appointmentContract';
 import { sessionStore, subscribeToSession, type MASEActorMetadata } from '@/services/session';
 import type {
   Appointment,
@@ -121,17 +122,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   : 'error' as const,
               }))
           : Promise.resolve({ status: 'hidden' as const });
-        const [nextMessages, nextVisits, nextBps] = await Promise.all([
+        const [nextMessages, nextVisits, nextBps, assignment] = await Promise.all([
           maseApi.getMessages(),
           selectedRole === 'staff' ? maseApi.getFieldVisits() : Promise.resolve([]),
           bpsRequest,
+          selectedRole === 'patient'
+            ? maseApi.getNextAppointment()
+                .then((value) => ({ value, error: null }))
+                .catch((error: unknown) => ({
+                  value: null,
+                  error: error instanceof Error ? error.message : 'Unable to load the appointment assignment.',
+                }))
+            : Promise.resolve({ value: null, error: null }),
         ]);
         if (generation !== sessionGeneration.current) return;
         setMessages(nextMessages);
         setFieldVisits(nextVisits);
         setNotifications([]);
         setDevices([]);
-        setAppointment(null);
+        setAppointment(assignment.value);
+        if (assignment.error) setLastError(assignment.error);
         setTakeHomeEvent(null);
         setIntake(null);
         if (nextBps.status === 'available') {
@@ -193,6 +203,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       if (generation === sessionGeneration.current) {
+        if (!config.isMockMode) setAppointment(null);
         setLastError(error instanceof Error ? error.message : 'Unable to refresh MASE data.');
       }
     } finally {
@@ -281,9 +292,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const checkIn = async () => {
-    if (!config.isMockMode && !appointment) {
+    if (!config.isMockMode) {
       const generation = sessionGeneration.current;
-      const status = await maseApi.submitCheckIn();
+      const status = await maseApi.submitCheckIn(getCheckInAppointmentId(appointment));
       if (generation === sessionGeneration.current) setCheckInStatus(status);
       return;
     }
@@ -294,7 +305,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshCheckInStatus = async () => {
-    if (!appointment) return;
+    if (!config.isMockMode || !appointment) return;
     const generation = sessionGeneration.current;
     const status = await maseApi.getCheckInStatus(appointment.id);
     if (generation === sessionGeneration.current) setCheckInStatus(status);
