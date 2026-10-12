@@ -2,13 +2,15 @@ import { Redirect } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { FeedSection } from '@/components/feed-state';
-import { NoticeCard, ScreenHeader, ScreenShell, StatusPill } from '@/components/mase-ui';
+import { ScreenHeader, ScreenShell, StatusPill } from '@/components/mase-ui';
+import { StaffAlerts } from '@/components/staff-alerts';
 import { useColors } from '@/hooks/useColors';
 import { useOperationalFeed } from '@/hooks/useOperationalFeed';
-import { loadAdminCheckIns, loadAlerts, loadIntakeQueue } from '@/services/operationalApi';
+import { loadAdminCheckIns, loadIntakeQueue } from '@/services/operationalApi';
 import { useApp } from '@/store/AppContext';
-import type { AppNotification } from '@/types/mase';
-import type { AdminCheckIn, IntakeQueueItem } from '@/types/operations';
+import type { AdminCheckIn, AdminQueue, Feed, IntakeQueueItem } from '@/types/operations';
+
+type Appt = AdminQueue['appointments'][number];
 
 export default function AdminTab() {
   const { isAdmin } = useApp();
@@ -22,16 +24,26 @@ function triState(value: boolean | null): { label: string; tone: 'success' | 'wa
   return { label: 'Unknown', tone: 'neutral' };
 }
 
+function derive<T>(feed: Feed<AdminQueue> | null, pick: (q: AdminQueue) => T[]): Feed<T[]> | null {
+  if (feed === null) return null;
+  if (feed.status !== 'available') return feed;
+  const data = pick(feed.data);
+  return Array.isArray(data) ? { status: 'available', data } : { status: 'error', message: 'MASE EMR returned an unexpected queue format.' };
+}
+
 function AdminDashboard() {
   const colors = useColors();
   const intake = useOperationalFeed(loadIntakeQueue);
   const checkIns = useOperationalFeed(loadAdminCheckIns);
-  const alerts = useOperationalFeed(loadAlerts);
   const card = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
+  const queueFeed = derive<AdminCheckIn>(checkIns.feed, (q) => q.queue);
+  const apptFeed = derive<Appt>(checkIns.feed, (q) => q.appointments);
+  const stats = checkIns.feed?.status === 'available' ? checkIns.feed.data.stats : null;
+  const refreshCheckIns = () => { void checkIns.refresh(); };
 
   return (
     <ScreenShell contentStyle={styles.content}>
-      <ScreenHeader eyebrow="Admin" title="Clinic queues" subtitle="Read-only views sourced from MASE EMR. Intake covers up to the latest 100 admissions." />
+      <ScreenHeader eyebrow="Admin" title="Clinic queues" subtitle="Sourced from MASE EMR. Intake covers up to the latest 100 admissions." />
 
       <FeedSection<IntakeQueueItem>
         title="Intake queue"
@@ -42,45 +54,78 @@ function AdminDashboard() {
         emptyTitle="No intakes awaiting review"
         emptyBody="No self-registered patients are pending review in the fetched admissions."
       >
-        {(items) => (
-          <>
-            <NoticeCard icon="info" title="Additional required blockers not available yet" body="MASE staff progress does not yet return computed blockers. Only blockers reported by the server are listed." />
-            {items.map((item) => (
-              <View key={item.id} style={card}>
-                <View style={styles.row}>
-                  <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>{item.patientLabel}</Text>
-                  <StatusPill label="Pending review" tone="warning" />
-                </View>
-                <View style={styles.row}>
-                  <View style={[styles.track, { backgroundColor: colors.muted }]}>
-                    {item.progress != null ? <View style={[styles.fill, { backgroundColor: colors.primary, width: `${Math.max(0, Math.min(100, item.progress))}%` }]} /> : null}
-                  </View>
-                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>
-                    {item.progress != null && !item.progressUnavailable ? `${Math.round(item.progress)}%` : 'Progress unavailable'}
-                  </Text>
-                </View>
-                {!item.blockersAvailable ? <Text style={[styles.meta, { color: colors.mutedForeground }]}>Additional required blockers are not available from server.</Text> : null}
-                {item.blockers.length === 0 ? (
-                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>No server-reported blockers.</Text>
-                ) : (
-                  <View style={styles.blockers}>
-                    {item.blockers.map((b, i) => <StatusPill key={`${item.id}-${i}`} label={b} tone="danger" />)}
-                  </View>
-                )}
+        {(items) => items.map((item) => (
+          <View key={item.id} style={card}>
+            <View style={styles.row}>
+              <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>{item.patientLabel}</Text>
+              <StatusPill label="Pending review" tone="warning" />
+            </View>
+            <View style={styles.row}>
+              <View style={[styles.track, { backgroundColor: colors.muted }]}>
+                {item.progress != null ? <View style={[styles.fill, { backgroundColor: colors.primary, width: `${Math.max(0, Math.min(100, item.progress))}%` }]} /> : null}
               </View>
-            ))}
-          </>
-        )}
+              <Text style={[styles.meta, { color: colors.mutedForeground }]}>
+                {item.progress != null && !item.progressUnavailable ? `${Math.round(item.progress)}%` : 'Progress unavailable'}
+              </Text>
+            </View>
+            {item.blockersError ? (
+              <Text style={[styles.meta, { color: colors.destructive }]}>Blockers could not be loaded: {item.blockersError}</Text>
+            ) : !item.blockersAvailable ? (
+              <Text style={[styles.meta, { color: colors.mutedForeground }]}>Blockers unknown for this patient.</Text>
+            ) : (
+              <>
+                <Text style={[styles.label, { color: colors.mutedForeground }]}>Blockers</Text>
+                {item.blockerActions.length > 0 ? item.blockerActions.map((b, i) => (
+                  <View key={`${item.id}-b-${i}`} style={styles.row}>
+                    <StatusPill label={b.label} tone="danger" />
+                    {b.action ? <Text style={[styles.meta, { color: colors.mutedForeground, flex: 1 }]}>Server action: {b.action}</Text> : null}
+                  </View>
+                )) : item.blockers.length > 0 ? (
+                  <View style={styles.pills}>{item.blockers.map((b, i) => <StatusPill key={`${item.id}-l-${i}`} label={b} tone="danger" />)}</View>
+                ) : (
+                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>No server-reported blockers.</Text>
+                )}
+                <Text style={[styles.label, { color: colors.mutedForeground }]}>Missing consents</Text>
+                {item.missingConsents.length === 0 ? (
+                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>None reported.</Text>
+                ) : item.missingConsents.map((c) => (
+                  <View key={`${item.id}-${c.formKey}`} style={styles.row}>
+                    <Text style={[styles.meta, { color: colors.foreground, flex: 1 }]}>{c.title}</Text>
+                    <StatusPill label={c.required ? 'Required' : 'Not marked required'} tone={c.required ? 'danger' : 'neutral'} />
+                  </View>
+                ))}
+              </>
+            )}
+          </View>
+        ))}
       </FeedSection>
+
+      {stats ? (
+        <View style={[card, styles.stats]}>
+          {[
+            ['Waiting', String(stats.totalWaiting)],
+            ['Avg wait', `${stats.averageWaitTime} min`],
+            ['Longest wait', `${stats.longestWaitTime} min`],
+            ['Served today', String(stats.patientsServedToday)],
+            ['Service rate', stats.currentServiceRate != null ? `${stats.currentServiceRate}/hr` : 'Unknown'],
+            ['Est. clear', stats.estimatedClearTime || 'Unknown'],
+          ].map(([k, v]) => (
+            <View key={k} style={styles.stat}>
+              <Text style={[styles.statValue, { color: colors.foreground }]}>{v}</Text>
+              <Text style={[styles.meta, { color: colors.mutedForeground }]}>{k}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       <FeedSection<AdminCheckIn>
         title="Today's check-ins"
         icon="map-pin"
-        feed={checkIns.feed}
+        feed={queueFeed}
         loading={checkIns.loading}
-        onRefresh={() => { void checkIns.refresh(); }}
-        emptyTitle="No check-ins today"
-        emptyBody="No patients have checked in yet today."
+        onRefresh={refreshCheckIns}
+        emptyTitle="No one in the queue"
+        emptyBody="MASE EMR reports no checked-in patients waiting."
       >
         {(items) => items.map((c) => {
           const loc = triState(c.locationVerified);
@@ -93,7 +138,7 @@ function AdminDashboard() {
                 <StatusPill label={c.status} />
               </View>
               <Text style={[styles.meta, { color: colors.mutedForeground }]}>Checked in {c.checkInTime}</Text>
-              <View style={styles.blockers}>
+              <View style={styles.pills}>
                 <StatusPill label={`Location: ${loc.label}`} tone={loc.tone} />
                 <StatusPill label={`Biometric: ${bio.label}`} tone={bio.tone} />
               </View>
@@ -102,26 +147,27 @@ function AdminDashboard() {
         })}
       </FeedSection>
 
-      <FeedSection<AppNotification>
-        title="Alerts"
-        icon="bell"
-        feed={alerts.feed}
-        loading={alerts.loading}
-        onRefresh={() => { void alerts.refresh(); }}
-        emptyTitle="No active alerts"
-        emptyBody="MASE EMR has no alerts right now."
+      <FeedSection<Appt>
+        title="Awaiting check-in today"
+        icon="calendar"
+        feed={apptFeed}
+        loading={checkIns.loading}
+        onRefresh={refreshCheckIns}
+        emptyTitle="No appointments awaiting check-in"
+        emptyBody="MASE EMR reports no remaining appointments for today."
       >
         {(items) => items.map((a) => (
           <View key={a.id} style={card}>
             <View style={styles.row}>
-              <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>{a.title}</Text>
-              {!a.read ? <StatusPill label="New" /> : null}
+              <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>{a.patientLabel}</Text>
+              <StatusPill label={a.status} />
             </View>
-            <Text style={[styles.meta, { color: colors.mutedForeground }]}>{a.body}</Text>
-            <Text style={[styles.meta, { color: colors.mutedForeground }]}>{a.timestamp}</Text>
+            <Text style={[styles.meta, { color: colors.mutedForeground }]}>{a.time ?? 'Time unknown'} · {a.type}</Text>
           </View>
         ))}
       </FeedSection>
+
+      <StaffAlerts />
     </ScreenShell>
   );
 }
@@ -132,8 +178,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   name: { flex: 1, fontSize: 15, fontFamily: 'Inter_700Bold' },
   position: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  label: { fontSize: 11, fontFamily: 'Inter_700Bold', textTransform: 'uppercase', letterSpacing: 0.6 },
   meta: { fontSize: 12, lineHeight: 17, fontFamily: 'Inter_500Medium' },
   track: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3 },
-  blockers: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
+  stat: { width: '33.33%', gap: 2 },
+  statValue: { fontSize: 16, fontFamily: 'Inter_700Bold' },
 });

@@ -84,7 +84,7 @@ function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { rou
       </View>
       <View style={styles.featureStack}>
         <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} />
-        <FeatureCard icon="radio" title="Smart glasses" description={live ? 'Not connected. MASE mobile wearable authorization is not available yet.' : `${deviceCount} authorized wearable${deviceCount === 1 ? '' : 's'} nearby.`} tint="navy" onPress={() => router.push('/devices')} />
+        <FeatureCard icon="radio" title="Smart glasses" description={live ? 'View device registrations and connection status from MASE EMR.' : `${deviceCount} preview wearable${deviceCount === 1 ? '' : 's'}.`} tint="navy" onPress={() => router.push('/devices')} />
          {!live ? <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} /> : null}
       </View>
     </>

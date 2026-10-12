@@ -21,6 +21,12 @@ Expo Router auto-registers every route file in a tab directory. A null `tabBarBu
 
 **How to apply:** Keep role navigators stable, use protected groups for session or capability gates, and use null tab buttons only for supported routes that should remain reachable without a tab button.
 
+Admin screen visibility stays limited to authenticated staff with the exact returned role `admin`, even when an EMR endpoint also permits super-admin or front-desk permissions.
+
+**Why:** The user required strict Admin screens that are never visible to patients or ordinary staff. Wider server capability is not permission to widen the requested mobile product surface.
+
+**How to apply:** Preserve the narrower screen guard unless the user explicitly changes it. EMR still owns authorization for each request; never infer clinical-action permissions from screen visibility.
+
 Rejected requests must invalidate only the exact access token they used, and all asynchronous state commits must be scoped to the session that started them.
 
 **Why:** A delayed 401 from an old token can otherwise clear a newly rotated session, while an in-flight request can restore prior-user clinical data after logout.

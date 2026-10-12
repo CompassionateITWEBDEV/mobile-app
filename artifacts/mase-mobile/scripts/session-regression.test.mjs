@@ -47,6 +47,7 @@ function harness(platform = 'web', fetcher = () => { throw new Error('Unexpected
     '@/config/env': { config: { environment: 'production', isMockMode: false, apiBaseUrl: 'https://mase.test' } },
     '@/services/maseContract': load('services/maseContract.ts'),
     '@/services/appointmentContract': load('services/appointmentContract.ts'),
+    '@/services/liveOperationsContract': load('services/liveOperationsContract.ts'),
     '@/services/session': session,
   });
   return { ...session, api: apiModule.maseApi, secureCalls, secureValues };

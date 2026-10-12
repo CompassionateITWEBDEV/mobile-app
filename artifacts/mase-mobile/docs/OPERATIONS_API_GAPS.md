@@ -1,76 +1,77 @@
-# Live operations integration and EMR API gaps
+# Live operations integration
 
-The client uses the existing configured MASE base URL and mobile bearer session.
-No backend URLs, secrets, cookie auth, or authorization checks are changed.
+The Devices, staff Alerts, Admin check-in queue and intake blockers now use the
+mobile bearer endpoints documented on EMR main in
+`docs/MOBILE_API_V1_CONTRACT.md`. The user confirmed the merged routes and
+migrations are deployed at MASE EMR. The client retains its existing configured
+base URL and session handling; no secrets or backend URLs are changed.
 
-The source reviewed is `docs/MOBILE_API_V1_CONTRACT.md` and the route handlers
-at the head of EMR PR #619. The PR was open, not merged, at review time.
-Do not assume its deployment availability.
+## Connected feeds
 
-## Connected intake reads
-
-Admin access requires a live authenticated `actorType: "staff"` **and exactly**
-`actor.role: "admin"` from login/restored actor metadata. The actor type remains
-staff; patients and ordinary staff cannot mount the admin route or start its
-loaders. EMR remains responsible for token validation and tenant isolation.
-
-- `GET /api/v1/mobile/intake/patients`: raw array of admissions with `patients`
-  summaries. Filter to `status: "pending_orientation"`.
-- `GET /api/v1/mobile/intake/progress?patient_id=<encoded-id>`: `{ admission,
-  progress }`. Include only server-stamped `src_otp_setup.mobile_self_registration`
-  with `source` of `self_signup` or `staff_invite`, `review_status` of
-  `pending_staff_review`, and not admitted. Display `orientation_progress` when
-  returned, otherwise **unknown**, never a fabricated zero.
-- Only display-field projections are retained: admission/patient identifiers,
-  patient label, progress, pending review. Setup secrets, contact details,
-  media URLs, and assessment answers are not retained in the queue model.
-- Reads are bounded in batches of five and limited by the EMR admissions page
-  (currently up to 100 admissions). The client does not claim all-tenant totals.
-- Feeds reload on focus, manual refresh, and every 60 seconds while focused.
-  In-flight results are invalidated on logout and unmount.
-- 404 and missing-contract errors show **Not available yet**. 401/403 remain
-  authorization errors; other failures remain errors. No fallback mock rows.
-
-The staff progress response does **not** contain server-calculated Smart
-Onboarding blockers. The queue displays the server-stamped pending review
-blocker and labels additional required blockers as unavailable, rather than
-duplicating clinical readiness logic in the client.
-
-## Missing EMR endpoints
-
-The following are **requested contracts**, not existing or silently guessed
-routes. The app does not probe these paths until an EMR contract is supplied.
-
-| Requested mobile endpoint | Required response and security |
+| Endpoint under `/api/v1/mobile` | Client behavior |
 | --- | --- |
-| `GET /api/v1/mobile/devices` | Bearer-authenticated staff device assignments/authorization: `{ devices: [{ id, name, modelLabel, status, battery? }] }`. EMR owns assignment and authorization. Empty array means no assigned devices, not endpoint unavailable. |
-| `GET /api/v1/mobile/notifications` | Bearer-authenticated actor-scoped alerts: `{ notifications: [{ id, title, body, timestamp, kind, read }] }`. Tenant/recipient filtering is server-owned. |
-| `PATCH /api/v1/mobile/notifications/:id` | Optional alert read-state update with ownership enforcement. Do not reuse the messaging PATCH endpoint for alerts. |
-| `GET /api/v1/mobile/checkin/queue` | **Admin-only**, tenant-scoped today's queue with `{ queue: [{ id, patientLabel, checkInTime, status, queuePosition, locationVerified: boolean|null, biometricVerified: boolean|null }] }`. No raw coordinates, facial images, templates, media URLs, or biometric scores. Today's timezone must be server-defined. |
-| `GET /api/v1/mobile/intake/queue` | Recommended **admin-only** projection of pending self-registered patients with progress, server-computed blockers/readiness, stage, and pagination. Alternatively extend staff intake progress with these server-computed fields. Must reflect the existing admission/chart records, not a second intake store. |
+| `GET /devices` | Parses `{ devices }`. Shows actual device name/model, kind, registration, pairing, heartbeat connection status, battery and last-seen values. Unknown heartbeat/battery stays unknown. Server-marked simulated devices are labeled. No fabricated devices. |
+| `GET /alerts` | Staff-only feed of intake, check-in and clinical alerts. Source filter uses `source=intake_queue\|check_in\|clinical`; acknowledged history uses `includeAcknowledged=true`. |
+| `POST /alerts/read` | Sends exactly `{ id }`; verifies the returned alert identity and read flag, then refreshes. Never uses the messaging PATCH endpoint. |
+| `POST /alerts/acknowledge` | Sends exactly `{ id }`; verifies the returned identity and acknowledged flag, then refreshes. EMR enforces the source-specific permission. Denials remain visible; no optimistic dismissal. |
+| `GET /checkin/queue` | Reads `{ queue, appointments, stats }` and displays today's queue, location/biometric true/false/unknown flags, awaiting-check-in appointments, and server-calculated queue statistics. The server defines today's date; the client does not recalculate it. |
+| `GET /intake/blockers?patient_id=<encoded-id>` | Joins actual pending intake rows with server-calculated blocker labels/actions and missing consent titles/required flags. Patient identity is checked against the row being enriched. No client-calculated clinical readiness. |
 
-Device pairing/authorization and wearable session start/end also require a
-documented native integration and EMR contract before live connection actions
-can be enabled. Displaying a device is not proof of a BLE connection.
+Intake still starts with `GET /intake/patients`, then
+`GET /intake/progress?patient_id=...`, filtering server-stamped
+`pending_staff_review` self-registration in pending orientation admissions.
+Reads are bounded in batches of five and by the current admissions response
+(up to the latest 100 admissions). Missing orientation progress remains unknown.
 
-## Why today's queue is not yet connected
+## Role boundaries
 
-PR #619 `GET /api/v1/mobile/checkin` is patient-self only, not an admin queue.
-The documented `GET /api/check-in/queue` uses web-session permissions and
-organization context, not the mobile bearer contract. This client does not
-send mobile credentials to that route or bypass its checks. The Admin view
-therefore shows today's queue as **Not available yet** until an authorized
-mobile queue endpoint is provided.
+The Admin **screen** remains narrower than the backend queue capability:
+authenticated `actorType: "staff"` **and exact** `actor.role: "admin"`.
+Patient and ordinary-staff sessions cannot mount Admin or start its loaders.
+The EMR endpoint itself also accepts super-admin and check-in-read permissions;
+that does not automatically widen this app's requested Admin visibility.
 
-Devices, Smart glasses, and Alerts are accessible in their appropriate live
-role surfaces, but show explicit **Not connected / Not available yet** states
-because the inspected mobile route tree has no device or alert endpoint.
-They never claim mock records are live data. Preview data remains isolated
-behind explicit development mock mode. No PHI is logged by these integrations.
+`GET /alerts` and both alert mutations require staff tokens. The patient Alerts
+surface explicitly explains this boundary; it does not send patient tokens to
+the staff feed or show staff alerts as patient notifications.
+
+The Devices endpoint supports both actor types; the existing staff Devices and
+Smart glasses entry points remain unchanged. Authorization and tenant/recipient
+isolation always remain EMR-owned.
+
+Acknowledging an intake alert may dismiss that blocker from the default alert
+list. It does not admit a patient or change a check-in's status. The UI confirms
+acknowledgement and reflects only successful server results. Viewing a computed
+blocker is not a client authorization to complete its clinical action.
+
+## Explicit empty and error behavior
+
+- A successful empty list is genuinely empty, not an unavailable feed.
+- 404 remains an explicit unavailable state for deployments without a route or
+  an intake that has moved away. 401/403 remain authorization errors; other
+  failures remain errors with retry.
+- A failed individual blocker read preserves that patient's intake row, with
+  blockers explicitly unknown/error rather than zero blockers or fabricated
+  readiness. Other sections and patients continue to display.
+- Feeds refresh on focus, manual refresh and every 60 seconds while focused.
+  Mutation and refresh results are invalidated on logout/unmount. Polling does
+  not race pending alert mutations.
+- Only display fields are projected. Device tokens/pairing secrets, phone
+  numbers, raw clinical metadata, images, coordinates, assessments and setup
+  credentials are not retained in operational models. No PHI is logged.
+
+## Remaining hardware limitation
+
+Device visibility is now live. Mobile BLE pairing/scan/connect actions remain
+disabled because these feed endpoints do not establish a native hardware
+connection or provide a pairing contract. A paired device or active phone
+registration is never labeled connected unless the EMR heartbeat explicitly
+reports it.
 
 ## Validation
 
-`pnpm --filter @workspace/mase-mobile run test:operations` covers the intake
-contract, exact admin gate, 404/error distinctions, projection, unsupported
-feeds, and bearer HTTP URLs. Browser role/deep-link checks use synthetic
-fixtures; they do not prove an upstream endpoint is deployed.
+`test:operations` covers real response shapes, bearer paths, filters, alert
+mutation bodies/identities, strict Admin access, nullable flags, sensitive-field
+projection, per-patient blocker failure, and empty/404/authorization distinctions.
+Browser tests use synthetic contract fixtures and do not themselves prove
+production tenant connectivity. Web and native build checks do not publish.

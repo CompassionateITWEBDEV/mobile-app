@@ -15,6 +15,12 @@ An endpoint mentioned in mobile documentation may still require a web-cookie ses
 
 **How to apply:** Use only verified bearer routes. Missing device, alert, admin queue, or clinical-blocker contracts must remain explicit unavailable states; never infer readiness or fabricate authorization from existing web endpoints.
 
+Browser fixture tests must intercept mobile API requests across origins and deny unhandled EMR requests before the first login.
+
+**Why:** This companion intentionally calls an external clinical backend from the preview. A preview-host-only interceptor does not protect production from synthetic test requests.
+
+**How to apply:** Confirm external-origin fixture coverage before interacting. Do not retarget the app to this workspace's sample API just to make a test harness work.
+
 The sandbox connection helper can return no GitHub connection even while the integration reports healthy. The documented ReplitConnectors authenticated proxy worked from the workspace in that situation.
 
 **Why:** Treating the empty sandbox result as expired authorization would ask the user to reconnect an integration that already works.

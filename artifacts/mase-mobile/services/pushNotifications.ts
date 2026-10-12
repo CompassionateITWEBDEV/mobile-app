@@ -8,6 +8,8 @@ export const notificationRoutes: Record<AppNotification['kind'], string> = {
   'field-visit': '/field-visits',
   device: '/devices',
   intake: '/intake',
+  'check-in': '/notifications',
+  clinical: '/notifications',
 };
 
 export function getNotificationRoute(value: unknown): string | null {

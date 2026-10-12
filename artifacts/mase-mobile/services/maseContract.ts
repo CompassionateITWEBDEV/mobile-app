@@ -12,5 +12,11 @@ export const MASE_ENDPOINTS = {
   intakePatients: '/api/v1/mobile/intake/patients',
   intakeProgress: '/api/v1/mobile/intake/progress',
   intakeSetupFields: '/api/v1/mobile/intake/setup-fields',
+  intakeBlockers: '/api/v1/mobile/intake/blockers',
+  devices: '/api/v1/mobile/devices',
+  alerts: '/api/v1/mobile/alerts',
+  alertRead: '/api/v1/mobile/alerts/read',
+  alertAcknowledge: '/api/v1/mobile/alerts/acknowledge',
+  checkinQueue: '/api/v1/mobile/checkin/queue',
   bioPsychoSocial: '/api/v1/mobile/assessments/bio-psycho-social',
 } as const;

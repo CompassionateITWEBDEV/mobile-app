@@ -46,11 +46,11 @@ export function parseIntakeQueueItem(
   if (percent != null && (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100)) {
     throw new Error('Invalid intake progress.');
   }
-  // PR #619 does not return computed Smart Onboarding blockers on staff mobile
-  // reads. Pending review is server-stamped; do not infer clinical readiness.
+  // Clinical blockers are populated by the separate authoritative blocker read.
   return {
     id: candidate.id, patientId: candidate.patientId, patientLabel: candidate.patientLabel,
     progress: typeof percent === 'number' ? percent : null, progressUnavailable: false,
-    reviewStatus: 'pending_staff_review', blockers: ['Pending staff review'], blockersAvailable: false,
+    reviewStatus: 'pending_staff_review', blockers: [], blockersAvailable: false,
+    blockerActions: [], missingConsents: [],
   };
 }

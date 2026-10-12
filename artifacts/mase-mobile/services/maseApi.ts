@@ -1,6 +1,8 @@
 import { config, invalidApiConfigurationMessage, missingApiConfigurationMessage } from '@/config/env';
 import { MASE_ENDPOINTS } from '@/services/maseContract';
 import { parseAppointmentAssignment } from '@/services/appointmentContract';
+import { parseDevices, parseAlerts, parseAlertMutation, parseAdminQueue } from '@/services/liveOperationsContract';
+import type { AdminQueue, AlertFilters } from '@/types/operations';
 import { sessionStore, type MASEActorMetadata } from '@/services/session';
 import type {
   Appointment,
@@ -73,6 +75,9 @@ export class MASEApiError extends Error {
 export interface MASEApi {
   getIntakeAdmissions(): Promise<unknown>;
   getIntakeProgress(patientId: string): Promise<unknown>;
+  getIntakeBlockers(patientId: string): Promise<unknown>;
+  getAdminCheckInQueue(): Promise<AdminQueue>;
+  acknowledgeAlert(id: string): Promise<void>;
   login(actorType: 'patient' | 'staff', email: string, password: string): Promise<MASEActorMetadata>;
   getProfile(): Promise<UserProfile>;
   getNextAppointment(): Promise<Appointment | null>;
@@ -84,7 +89,7 @@ export interface MASEApi {
   submitIdentityVerification(eventId: string): Promise<'Verified' | 'Identity Verification Failed'>;
   getMessages(): Promise<ConversationMessage[]>;
   sendMessage(body: string, recipientId?: string): Promise<ConversationMessage>;
-  getNotifications(): Promise<AppNotification[]>;
+  getNotifications(filters?: AlertFilters): Promise<AppNotification[]>;
   getFieldVisits(): Promise<FieldVisit[]>;
   getDevices(): Promise<DeviceRecord[]>;
   startFieldVisit(visitId: string, location?: { latitude: number; longitude: number }): Promise<EVVActionResult>;
@@ -275,6 +280,9 @@ const mockState = {
 };
 
 export class MockMASEApi implements MASEApi {
+  getIntakeBlockers = async (_patientId: string): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
+  getAdminCheckInQueue = async (): Promise<AdminQueue> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
+  acknowledgeAlert = async (_id: string): Promise<void> => { throw new MASEApiError('Alert acknowledgement requires a live staff session.', 'contract-unsupported'); };
   getIntakeAdmissions = async (): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
   getIntakeProgress = async (_patientId: string): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
   private bioPsychoSocialDraft: BioPsychoSocialDraft = {
@@ -485,6 +493,12 @@ export class MockMASEApi implements MASEApi {
 export class HttpMASEApi implements MASEApi {
   getIntakeAdmissions = () => this.request(MASE_ENDPOINTS.intakePatients, { method: 'GET' });
   getIntakeProgress = (patientId: string) => this.request(`${MASE_ENDPOINTS.intakeProgress}?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
+  getIntakeBlockers = (patientId: string) => this.request(`${MASE_ENDPOINTS.intakeBlockers}?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
+  getAdminCheckInQueue = () => this.request(MASE_ENDPOINTS.checkinQueue, { method: 'GET' }).then(parseAdminQueue);
+  acknowledgeAlert = async (id: string): Promise<void> => {
+    const alert = parseAlertMutation(await this.request(MASE_ENDPOINTS.alertAcknowledge, { method: 'POST', body: JSON.stringify({ id }) }), id);
+    if (!alert.acknowledged) throw new MASEApiError('Alert was not acknowledged.', 'invalid-response');
+  };
   constructor(private readonly baseUrl: string) {}
 
   private unsupported<T>(name: string): Promise<T> {
@@ -575,9 +589,15 @@ export class HttpMASEApi implements MASEApi {
   submitIdentityVerification = () => this.unsupported<'Verified' | 'Identity Verification Failed'>('identity verification');
   getMessages = () => this.request(MASE_ENDPOINTS.messages).then(parseMessages);
   sendMessage = (body: string, recipientId?: string) => this.request(MASE_ENDPOINTS.messages, { method: 'POST', body: JSON.stringify({ recipientId, body }) }).then(parseMessage);
-  getNotifications = () => this.unsupported<AppNotification[]>('notifications');
+  getNotifications = (filters: AlertFilters = {}) => {
+    const query = new URLSearchParams();
+    if (filters.source) query.set('source', filters.source);
+    if (filters.includeAcknowledged) query.set('includeAcknowledged', 'true');
+    const encoded = query.toString();
+    return this.request(`${MASE_ENDPOINTS.alerts}${encoded ? `?${encoded}` : ''}`, { method: 'GET' }).then(parseAlerts);
+  };
   getFieldVisits = () => this.request(MASE_ENDPOINTS.evvVisits).then(parseVisits);
-  getDevices = () => this.unsupported<DeviceRecord[]>('wearables');
+  getDevices = () => this.request(MASE_ENDPOINTS.devices, { method: 'GET' }).then(parseDevices);
   startFieldVisit = (appointmentId: string, location?: { latitude: number; longitude: number }) =>
     this.request(MASE_ENDPOINTS.evvClockIn, { method: 'POST', body: JSON.stringify({ appointmentId, ...location }) }).then((value) => parseAction(value, appointmentId));
   completeFieldVisit = (appointmentId: string, tasks: Array<{ id: string; required: boolean; completed: boolean }>, location?: { latitude: number; longitude: number }) => {
@@ -620,10 +640,10 @@ getIntake = async (patientId?: string): Promise<PatientIntake | null> => { let p
     });
   };
   registerPushToken = () => this.unsupported<void>('push registration');
-  markNotificationRead = (messageId: string) =>
-    this.request(`${MASE_ENDPOINTS.messages}?id=${encodeURIComponent(messageId)}`, { method: 'PATCH' }).then((value) => {
-      const raw = object(value); if (raw.success !== true) throw new MASEApiError('MASE returned an invalid message update.', 'invalid-response'); parseMessage(raw.message);
-    });
+  markNotificationRead = async (id: string): Promise<void> => {
+    const alert = parseAlertMutation(await this.request(MASE_ENDPOINTS.alertRead, { method: 'POST', body: JSON.stringify({ id }) }), id);
+    if (!alert.read) throw new MASEApiError('Alert was not marked read.', 'invalid-response');
+  };
   setSession = (token: string, refreshToken?: string) => sessionStore.setTokens(token, refreshToken);
   clearSession = () => sessionStore.clear();
 }

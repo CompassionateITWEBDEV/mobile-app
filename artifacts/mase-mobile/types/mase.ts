@@ -53,8 +53,14 @@ export interface DeviceRecord {
   id: string;
   name: string;
   modelLabel: string;
-  status: 'Available' | 'Connected' | 'Disconnected';
+  status: 'Available' | 'Connected' | 'Disconnected' | 'Unknown' | 'Registered' | 'Inactive' | 'Revoked';
   battery?: number;
+  kind?: 'wearable' | 'patient_device';
+  connectionStatus?: string | null;
+  pairingStatus?: string | null;
+  registrationStatus?: string | null;
+  lastSeenAt?: string | null;
+  simulated?: boolean;
 }
 
 export interface AppNotification {
@@ -62,8 +68,11 @@ export interface AppNotification {
   title: string;
   body: string;
   timestamp: string;
-  kind: 'appointment' | 'message' | 'take-home' | 'field-visit' | 'device' | 'intake';
+  kind: 'appointment' | 'message' | 'take-home' | 'field-visit' | 'device' | 'intake' | 'check-in' | 'clinical';
   read: boolean;
+  source?: 'intake_queue' | 'check_in' | 'clinical';
+  acknowledged?: boolean;
+  priority?: string;
 }
 
 export type IntakeAnswerValue = string | boolean | string[];

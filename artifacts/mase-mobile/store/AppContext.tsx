@@ -365,11 +365,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationRead = async (id: string) => {
     const generation = sessionGeneration.current;
+    if (!config.isMockMode) await maseApi.markNotificationRead(id);
+    if (generation !== sessionGeneration.current) return;
     setNotifications((current) =>
       current.map((notification) => (notification.id === id ? { ...notification, read: true } : notification)),
     );
-    if (!config.isMockMode) await maseApi.markNotificationRead(id);
-    if (generation !== sessionGeneration.current) return;
   };
 
   const saveIntakeDraft = async (answers: IntakeAnswerMap) => {

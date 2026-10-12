@@ -1,7 +1,8 @@
 import { maseApi, MASEApiError } from './maseApi';
 import { isAdminActor, parseIntakeCandidates, parseIntakeQueueItem } from './operationalContract';
 import { sessionStore } from './session';
-import type { Feed, IntakeQueueItem, AdminCheckIn } from '@/types/operations';
+import { applyIntakeBlockers } from './liveOperationsContract';
+import type { Feed, IntakeQueueItem, AdminQueue, AlertFilters } from '@/types/operations';
 import type { AppNotification, DeviceRecord } from '@/types/mase';
 
 export async function loadFeed<T>(load: () => Promise<T>): Promise<Feed<T>> {
@@ -19,6 +20,14 @@ export async function loadFeed<T>(load: () => Promise<T>): Promise<Feed<T>> {
 
 export const loadDevices = (): Promise<Feed<DeviceRecord[]>> => loadFeed(() => maseApi.getDevices());
 export const loadAlerts = (): Promise<Feed<AppNotification[]>> => loadFeed(() => maseApi.getNotifications());
+export const loadFilteredAlerts = (filters: AlertFilters): Promise<Feed<AppNotification[]>> => loadFeed(() => maseApi.getNotifications(filters));
+export const updateAlert = (id: string, action: 'read' | 'acknowledge'): Promise<Feed<void>> => loadFeed(async () => {
+  if ((await sessionStore.getActorMetadata())?.actorType !== 'staff' || !await sessionStore.getAccessToken()) {
+    throw new MASEApiError('Staff access is required.', 'unauthenticated', 403);
+  }
+  if (action === 'read') await maseApi.markNotificationRead(id);
+  else await maseApi.acknowledgeAlert(id);
+});
 
 export async function requireAdmin() {
   if (!await sessionStore.getAccessToken() || !isAdminActor(await sessionStore.getActorMetadata())) {
@@ -33,16 +42,20 @@ export const loadIntakeQueue = (): Promise<Feed<IntakeQueueItem[]>> => loadFeed(
   // Bounded batches avoid hundreds of simultaneous staff reads.
   for (let index = 0; index < candidates.length; index += 5) {
     await requireAdmin();
-    const batch = await Promise.all(candidates.slice(index, index + 5).map(async (candidate) =>
-      parseIntakeQueueItem(candidate, await maseApi.getIntakeProgress(candidate.patientId))));
+    const batch = await Promise.all(candidates.slice(index, index + 5).map(async (candidate) => {
+      const item = parseIntakeQueueItem(candidate, await maseApi.getIntakeProgress(candidate.patientId));
+      if (!item) return null;
+      const blockers = await loadFeed(() => maseApi.getIntakeBlockers(candidate.patientId));
+      if (blockers.status === 'available') return applyIntakeBlockers(item, blockers.data);
+      // A single departed/unavailable intake must not hide other patients.
+      return { ...item, blockersError: blockers.message };
+    }));
     results.push(...batch.filter((item): item is IntakeQueueItem => item !== null));
   }
   return results;
 });
 
-export const loadAdminCheckIns = (): Promise<Feed<AdminCheckIn[]>> => loadFeed(async () => {
+export const loadAdminCheckIns = (): Promise<Feed<AdminQueue>> => loadFeed(async () => {
   await requireAdmin();
-  // PR #619 GET /mobile/checkin is patient-self only. /api/check-in/queue
-  // uses web-session auth. Do not guess a mobile route or bypass either guard.
-  throw new MASEApiError('The admin mobile check-in queue is not available yet.', 'contract-unsupported');
+  return maseApi.getAdminCheckInQueue();
 });

@@ -27,6 +27,7 @@ const apiModule = load('services/maseApi.ts', {
   '@/config/env': { config: { environment: 'development', isMockMode: false, apiBaseUrl: 'https://mase.test' } },
   '@/services/maseContract': { MASE_ENDPOINTS: contract },
   '@/services/appointmentContract': parser,
+  '@/services/liveOperationsContract': load('services/liveOperationsContract.ts'),
   '@/services/session': { sessionStore: { getAccessToken: async () => 'synthetic-test-token' } },
 });
 const appointment = { id: 'server-appointment', title: 'Care appointment', dateLabel: 'Oct 6', timeLabel: '10:30 AM', locationLabel: 'Telehealth', eligibleForCheckIn: true, telehealthAvailable: true };
