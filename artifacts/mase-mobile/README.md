@@ -1,5 +1,9 @@
 # MASE Mobile
 
+Live operations and Admin API coverage, security boundaries, and the mobile
+endpoints still needed from EMR are documented in
+[`docs/OPERATIONS_API_GAPS.md`](docs/OPERATIONS_API_GAPS.md).
+
 ## Web and native publishing
 
 The production build must generate **both** exports:

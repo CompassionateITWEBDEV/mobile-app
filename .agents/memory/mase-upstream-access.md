@@ -9,6 +9,12 @@ The user identified https://github.com/CompassionateITWEBDEV/MASE-Behavioral-Hea
 
 **How to apply:** Inspect the current upstream mobile routes before changing client contracts. Stage backend changes in a review branch/pull request; do not treat a local copy or an open PR as a deployed endpoint.
 
+An endpoint mentioned in mobile documentation may still require a web-cookie session. Verify its route handler's authentication, not just its path, before treating it as a mobile bearer feed.
+
+**Why:** The documented web check-in queue and the patient-self mobile check-in route are not interchangeable with an admin mobile queue. Reusing either would imply access the mobile contract does not grant.
+
+**How to apply:** Use only verified bearer routes. Missing device, alert, admin queue, or clinical-blocker contracts must remain explicit unavailable states; never infer readiness or fabricate authorization from existing web endpoints.
+
 The sandbox connection helper can return no GitHub connection even while the integration reports healthy. The documented ReplitConnectors authenticated proxy worked from the workspace in that situation.
 
 **Why:** Treating the empty sandbox result as expired authorization would ask the user to reconnect an integration that already works.

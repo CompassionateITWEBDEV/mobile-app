@@ -60,8 +60,9 @@ function RootLayoutNav() {
       <Stack.Protected guard={hasSession && config.isMockMode}>
         <Stack.Screen name="take-home" options={{ presentation: 'modal' }} />
         <Stack.Screen name="intake" options={{ presentation: 'modal' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={hasSession && role === 'staff'}>
         <Stack.Screen name="devices" />
-        <Stack.Screen name="notifications" />
       </Stack.Protected>
       <Stack.Protected guard={!hasSession}>
         <Stack.Screen name="sign-in" />

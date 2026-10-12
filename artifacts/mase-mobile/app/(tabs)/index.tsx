@@ -9,7 +9,7 @@ import { isDevelopmentMockMode, useApp } from '@/store/AppContext';
 export default function HomeScreen() {
   const router = useRouter();
   const colors = useColors();
-  const { role, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, intake, isRefreshing, refreshData, lastError } = useApp();
+  const { role, isAdmin, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, intake, isRefreshing, refreshData, lastError } = useApp();
   const isStaff = role === 'staff';
 
   return (
@@ -28,6 +28,7 @@ export default function HomeScreen() {
       ) : (
         <PatientHome router={router} appointment={appointment} checkInStatus={checkInStatus} takeHomeAvailable={Boolean(takeHomeEvent)} intake={intake} colors={colors} live={!isDevelopmentMockMode} />
       )}
+      {isAdmin ? <FeatureCard icon="shield" title="Admin" description="Review pending intake, today’s check-in queue, and alerts." onPress={() => router.push('/admin-tab' as Href)} /> : null}
       <ActionButton label="Refresh MASE data" icon="refresh-cw" variant="outline" loading={isRefreshing} onPress={() => void refreshData()} />
       <Text style={[styles.footerNote, { color: colors.mutedForeground }]}>
         {isStaff ? 'Only features authorized by MASE are shown.' : 'Your care team and MASE remain the source of truth.'}
@@ -83,7 +84,7 @@ function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { rou
       </View>
       <View style={styles.featureStack}>
         <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} />
-         {!live ? <FeatureCard icon="radio" title="Smart glasses" description={`${deviceCount} authorized wearable${deviceCount === 1 ? '' : 's'} nearby.`} tint="navy" onPress={() => router.push('/devices')} /> : null}
+        <FeatureCard icon="radio" title="Smart glasses" description={live ? 'Not connected. MASE mobile wearable authorization is not available yet.' : `${deviceCount} authorized wearable${deviceCount === 1 ? '' : 's'} nearby.`} tint="navy" onPress={() => router.push('/devices')} />
          {!live ? <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} /> : null}
       </View>
     </>

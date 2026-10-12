@@ -71,6 +71,8 @@ export class MASEApiError extends Error {
 }
 
 export interface MASEApi {
+  getIntakeAdmissions(): Promise<unknown>;
+  getIntakeProgress(patientId: string): Promise<unknown>;
   login(actorType: 'patient' | 'staff', email: string, password: string): Promise<MASEActorMetadata>;
   getProfile(): Promise<UserProfile>;
   getNextAppointment(): Promise<Appointment | null>;
@@ -273,6 +275,8 @@ const mockState = {
 };
 
 export class MockMASEApi implements MASEApi {
+  getIntakeAdmissions = async (): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
+  getIntakeProgress = async (_patientId: string): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
   private bioPsychoSocialDraft: BioPsychoSocialDraft = {
     social: {}, cultural: {}, biological: {}, psychological: {},
   };
@@ -479,6 +483,8 @@ export class MockMASEApi implements MASEApi {
 }
 
 export class HttpMASEApi implements MASEApi {
+  getIntakeAdmissions = () => this.request(MASE_ENDPOINTS.intakePatients, { method: 'GET' });
+  getIntakeProgress = (patientId: string) => this.request(`${MASE_ENDPOINTS.intakeProgress}?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
   constructor(private readonly baseUrl: string) {}
 
   private unsupported<T>(name: string): Promise<T> {

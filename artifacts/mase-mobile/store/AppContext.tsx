@@ -6,6 +6,7 @@ import { config } from '@/config/env';
 import { maseApi } from '@/services/maseApi';
 import { getCheckInAppointmentId } from '@/services/appointmentContract';
 import { sessionStore, subscribeToSession, type MASEActorMetadata } from '@/services/session';
+import { isAdminActor } from '@/services/operationalContract';
 import type {
   Appointment,
   AppNotification,
@@ -23,6 +24,7 @@ import type {
 } from '@/types/mase';
 
 interface AppContextValue {
+  isAdmin: boolean;
   hydrated: boolean;
   hasSession: boolean;
   role: UserRole;
@@ -76,6 +78,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [hasSession, setHasSession] = useState(config.isMockMode);
+  const [sessionActor, setSessionActor] = useState<MASEActorMetadata | null>(null);
+  const isAdmin = !config.isMockMode && hasSession && isAdminActor(sessionActor);
   const [role, setRoleState] = useState<UserRole>('patient');
   const [profile, setProfile] = useState<UserProfile>(defaultProfile);
   const [appointment, setAppointment] = useState<Appointment | null>(null);
@@ -93,6 +97,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sessionGeneration = useRef(0);
 
   const purgeClinicalState = () => {
+    setSessionActor(null);
     setProfile(defaultProfile);
     setAppointment(null);
     setCheckInStatus('Not Checked In');
@@ -237,6 +242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const accessToken = await sessionStore.getAccessToken();
         const actor = await sessionStore.getActorMetadata();
         if (accessToken && actor) {
+          setSessionActor(actor);
           setHasSession(true);
           setRoleState(actor.actorType);
           setProfile(profileFromActor(actor));
@@ -252,6 +258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const generation = ++sessionGeneration.current;
     const actor = await maseApi.login(actorType, email, password);
     if (generation !== sessionGeneration.current) return;
+    setSessionActor(actor);
     setRoleState(actor.actorType);
     setHasSession(true);
     setProfile(profileFromActor(actor));
@@ -412,6 +419,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(
     () => ({
+      isAdmin,
       hydrated,
         hasSession,
       role,
@@ -445,6 +453,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
     }),
     [
+      isAdmin,
       hydrated,
       hasSession,
       role,
