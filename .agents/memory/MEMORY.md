@@ -1,3 +1,4 @@
 - [MASE Mobile boundaries](mase-mobile-decisions.md) — companion-only architecture; MASE owns all authorization and clinical truth.
 - [MASE upstream access](mase-upstream-access.md) — authoritative backend lives outside this workspace; use its source, not the local sample API.
 - [MASE publishing requirements](mase-publishing.md) — retain Patient/Staff web sign-in at the published root alongside the native Expo experience.
+- [Web session security](mase-web-session-security.md) — keep browser credentials memory-only; persistent web login needs a deliberate backend auth design.

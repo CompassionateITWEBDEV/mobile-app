@@ -11,7 +11,7 @@ import { useApp } from '@/store/AppContext';
 export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { role, profile, setRole, endSession } = useApp();
+  const { role, profile, hasSession, setRole, endSession } = useApp();
   const isStaff = role === 'staff';
 
   const switchRole = async () => {
@@ -44,7 +44,8 @@ export default function ProfileScreen() {
       </View>
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Security</Text>
-        <View style={[styles.setting, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="lock" size={18} color={colors.primary} /><Text style={[styles.settingText, { color: colors.foreground }]}>Secure session storage</Text><Text style={[styles.settingValue, { color: colors.success }]}>Active</Text></View>
+        <View style={[styles.setting, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="lock" size={18} color={colors.primary} /><Text style={[styles.settingText, { color: colors.foreground }]}>{Platform.OS === 'web' ? 'In-memory session' : 'Secure session storage'}</Text><Text style={[styles.settingValue, { color: colors.success }]}>{config.isMockMode ? 'Preview' : hasSession ? 'Active' : 'Inactive'}</Text></View>
+        {Platform.OS === 'web' && !config.isMockMode ? <Text style={[styles.sectionBody, { color: colors.mutedForeground }]}>Your session stays in this page only. Reloading or closing it requires signing in again.</Text> : null}
         <View style={[styles.setting, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="shield" size={18} color={colors.primary} /><Text style={[styles.settingText, { color: colors.foreground }]}>MASE authorization</Text><Text style={[styles.settingValue, { color: colors.success }]}>Server-led</Text></View>
       </View>
       {config.isMockMode ? (

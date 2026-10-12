@@ -45,6 +45,11 @@ function parseActor(value: string | null): MASEActorMetadata | null {
 }
 
 let sessionOperation: Promise<void> = Promise.resolve();
+let webSession: {
+  accessToken: string;
+  refreshToken: string | null;
+  actor: MASEActorMetadata | null;
+} | null = null;
 
 function runExclusive<T>(operation: () => Promise<T>): Promise<T> {
   const result = sessionOperation.then(operation, operation);
@@ -53,24 +58,33 @@ function runExclusive<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Native sessions use SecureStore. Web deliberately has no secret storage:
- * callers must provide a platform-appropriate auth bridge before live use.
+ * Native sessions use SecureStore. Web sessions live only in memory for this
+ * page's lifetime: never persist bearer/refresh tokens in browser storage.
+ * Reloading or closing the page requires signing in again.
  */
 export const sessionStore: MASESessionStore = {
   getAccessToken: () =>
-    runExclusive(async () => (Platform.OS === 'web' ? null : SecureStore.getItemAsync(ACCESS_TOKEN_KEY))),
+    runExclusive(async () => (Platform.OS === 'web' ? webSession?.accessToken ?? null : SecureStore.getItemAsync(ACCESS_TOKEN_KEY))),
   getRefreshToken: () =>
-    runExclusive(async () => (Platform.OS === 'web' ? null : SecureStore.getItemAsync(REFRESH_TOKEN_KEY))),
+    runExclusive(async () => (Platform.OS === 'web' ? webSession?.refreshToken ?? null : SecureStore.getItemAsync(REFRESH_TOKEN_KEY))),
   getActorMetadata: () =>
     runExclusive(async () => {
-      if (Platform.OS === 'web') return null;
+      if (Platform.OS === 'web') return webSession?.actor ?? null;
       const value = await SecureStore.getItemAsync(ACTOR_METADATA_KEY);
       if (!value) return null;
       return parseActor(value);
     }),
   setTokens: (accessToken, refreshToken, actor) =>
     runExclusive(async () => {
-      if (Platform.OS === 'web') return;
+      if (Platform.OS === 'web') {
+        webSession = {
+          accessToken,
+          refreshToken: refreshToken ?? (actor ? null : webSession?.refreshToken ?? null),
+          actor: actor ?? webSession?.actor ?? null,
+        };
+        notify(true);
+        return;
+      }
       if (actor) await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
       await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
       if (refreshToken) await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
@@ -79,7 +93,10 @@ export const sessionStore: MASESessionStore = {
     }),
   setAccessToken: (token) =>
     runExclusive(async () => {
-      if (Platform.OS !== 'web') {
+      if (Platform.OS === 'web') {
+        webSession = { accessToken: token, refreshToken: webSession?.refreshToken ?? null, actor: webSession?.actor ?? null };
+        notify(true);
+      } else {
         await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token);
         notify(true);
       }
@@ -87,7 +104,9 @@ export const sessionStore: MASESessionStore = {
   clear: () =>
     runExclusive(async () => {
       notify(false);
-      if (Platform.OS !== 'web') {
+      if (Platform.OS === 'web') {
+        webSession = null;
+      } else {
         await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
         await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
         await SecureStore.deleteItemAsync(ACTOR_METADATA_KEY);
@@ -95,7 +114,12 @@ export const sessionStore: MASESessionStore = {
     }),
   clearIfMatches: (token) =>
     runExclusive(async () => {
-      if (Platform.OS === 'web') return false;
+      if (Platform.OS === 'web') {
+        if (webSession?.accessToken !== token) return false;
+        webSession = null;
+        notify(false);
+        return true;
+      }
       const currentToken = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
       if (currentToken !== token) return false;
       notify(false);

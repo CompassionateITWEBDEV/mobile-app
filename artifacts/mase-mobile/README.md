@@ -52,13 +52,19 @@ EXPO_PUBLIC_APP_NAME=MASE Mobile
 EXPO_PUBLIC_MASE_TELEHEALTH_HOSTS=
 ```
 
-Live mode uses the native sign-in screen and stores only bearer tokens in
-SecureStore (never passwords). The V1 source contract is the GitHub branch
+Live mode uses the Patient / Staff sign-in screen. iOS and Android store the
+token pair and actor metadata in SecureStore (never passwords). Web keeps these
+only in page memory, not localStorage, sessionStorage, or cookies. Navigation
+and API token refresh retain the web session; reloading or closing the page
+requires signing in again. Profile labels this as an in-memory session.
+Run `pnpm --filter @workspace/mase-mobile run test:session` for web/native
+session and authenticated-request regression checks.
+The V1 source contract is the GitHub branch
 `v0/mase-mobile-api-v1`, rooted at `/api/v1/mobile`.
 After sign-in, only supported datasets are loaded: messages for either actor
 and assigned EVV visits for staff. Patients also load a strictly validated,
 tenant-scoped next appointment from `/api/v1/mobile/appointments`. Actor metadata
-is persisted with the token pair so a restart can restore the authenticated role.
+is persisted with the token pair on native so a restart can restore the authenticated role.
 Appointment discovery requires the upstream backend extension in
 `integrations/mase-upstream/`; merge and deploy its pull request before rollout.
 Self check-in remains supported without an appointment. Live check-in status
