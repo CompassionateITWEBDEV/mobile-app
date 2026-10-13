@@ -6,6 +6,9 @@ import * as SecureStore from 'expo-secure-store';
 import { useColors } from '@/hooks/useColors';
 import { ActionButton, BrandMark, DevBanner, ScreenHeader, ScreenShell } from '@/components/mase-ui';
 import { config } from '@/config/env';
+import { StateBox } from '@/components/feed-state';
+import { useOperationalFeed } from '@/hooks/useOperationalFeed';
+import { loadAccountDeletionEligibility } from '@/services/accountDeletion';
 import { useApp } from '@/store/AppContext';
 
 export default function ProfileScreen() {
@@ -13,6 +16,10 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { role, profile, hasSession, setRole, endSession } = useApp();
   const isStaff = role === 'staff';
+  const livePatient = !config.isMockMode && hasSession && role === 'patient';
+  const { feed: deletionFeed, loading: deletionLoading, refresh: refreshDeletion } = useOperationalFeed(loadAccountDeletionEligibility, livePatient);
+  const canDelete = livePatient && deletionFeed?.status === 'available' && deletionFeed.data.eligible === true;
+  const deletionNotice = livePatient && deletionFeed && deletionFeed.status !== 'available' ? deletionFeed : null;
 
   const switchRole = async () => {
     const nextRole = isStaff ? 'patient' : 'staff';
@@ -53,6 +60,24 @@ export default function ProfileScreen() {
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Preview tools</Text>
           <Text style={[styles.sectionBody, { color: colors.mutedForeground }]}>This switch only previews role-based screens. A live MASE session always supplies the role and permissions.</Text>
           <ActionButton label={`Preview as ${isStaff ? 'patient' : 'staff'}`} icon="repeat" variant="secondary" onPress={() => void switchRole()} />
+        </View>
+      ) : null}
+      {canDelete ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Account</Text>
+          <Text style={[styles.sectionBody, { color: colors.mutedForeground }]}>Request deletion of your self-signup MASE Mobile account. You will review exactly what happens before anything is submitted.</Text>
+          <ActionButton label="Delete my account" icon="user-x" variant="danger" onPress={() => router.push('/delete-account')} />
+        </View>
+      ) : deletionNotice ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Account</Text>
+          <StateBox
+            icon={deletionNotice.status === 'error' ? 'alert-triangle' : 'slash'}
+            title="Account deletion availability"
+            body={deletionNotice.message}
+            tone={deletionNotice.status === 'error' ? 'danger' : 'neutral'}
+            onRetry={deletionLoading ? undefined : () => void refreshDeletion()}
+          />
         </View>
       ) : null}
       <ActionButton label="Sign out" icon="log-out" variant="outline" onPress={() => void signOut()} />

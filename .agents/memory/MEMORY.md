@@ -2,3 +2,4 @@
 - [MASE upstream access](mase-upstream-access.md) — authoritative backend lives outside this workspace; use its source, not the local sample API.
 - [MASE publishing requirements](mase-publishing.md) — retain Patient/Staff web sign-in at the published root alongside the native Expo experience.
 - [Web session security](mase-web-session-security.md) — keep browser credentials memory-only; persistent web login needs a deliberate backend auth design.
+- [MASE account lifecycle](mase-account-lifecycle.md) — self-signup-only patient deletion; clinic-managed accounts and legally retained medical records stay EMR-owned.

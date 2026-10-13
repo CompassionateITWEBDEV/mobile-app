@@ -53,6 +53,9 @@ function RootLayoutNav() {
           <Stack.Screen name="bio-psycho-social" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Screen name="telehealth" options={{ presentation: 'modal' }} />
+        <Stack.Protected guard={!config.isMockMode && role === 'patient'}>
+          <Stack.Screen name="delete-account" options={{ presentation: 'modal' }} />
+        </Stack.Protected>
       </Stack.Protected>
       <Stack.Protected guard={hasSession && role === 'staff'}>
         <Stack.Screen name="field-visits" />

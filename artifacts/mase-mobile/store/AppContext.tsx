@@ -55,6 +55,7 @@ interface AppContextValue {
   submitIntake: (answers: IntakeAnswerMap) => Promise<IntakeMutationResult>;
   saveBioPsychoSocialDraft: (draft: BioPsychoSocialDraft) => Promise<void>;
   endSession: () => Promise<void>;
+  deleteMyAccount: (confirmation: string) => Promise<boolean>;
   signIn: (actorType: UserRole, email: string, password: string) => Promise<void>;
 }
 
@@ -416,6 +417,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       purgeClinicalState();
     }
   };
+  const deleteMyAccount = async (confirmation: string): Promise<boolean> => {
+    if (config.isMockMode || !hasSession || sessionActor?.actorType !== 'patient') {
+      throw new Error('A live patient session is required.');
+    }
+    const generation = sessionGeneration.current;
+    await maseApi.requestAccountDeletion(confirmation);
+    // A response for the old patient must never sign out a newer session.
+    if (generation !== sessionGeneration.current) return false;
+    await endSession();
+    return true;
+  };
 
   const value = useMemo(
     () => ({
@@ -450,10 +462,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       submitIntake,
       saveBioPsychoSocialDraft,
       endSession,
+      deleteMyAccount,
       signIn,
     }),
     [
       isAdmin,
+      sessionActor,
       hydrated,
       hasSession,
       role,

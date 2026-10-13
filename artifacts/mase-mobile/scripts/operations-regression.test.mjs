@@ -160,6 +160,7 @@ test('intake HTTP reads use existing bearer client and exact mobile contract URL
     '@/services/maseContract': load('services/maseContract.ts'),
     '@/services/appointmentContract': load('services/appointmentContract.ts'),
     '@/services/liveOperationsContract': live,
+    '@/services/accountDeletionContract': load('services/accountDeletionContract.ts'),
     '@/services/session': { sessionStore: { getAccessToken: async () => 'synthetic-token' } },
   }, {
     AbortController, URLSearchParams, setTimeout, clearTimeout, fetch: async (url, init) => {
@@ -265,6 +266,7 @@ test('live feed HTTP reads and alert mutations use exact bearer endpoints, filte
     '@/services/maseContract': load('services/maseContract.ts'),
     '@/services/appointmentContract': load('services/appointmentContract.ts'),
     '@/services/liveOperationsContract': live,
+    '@/services/accountDeletionContract': load('services/accountDeletionContract.ts'),
     '@/services/session': { sessionStore: { getAccessToken: async () => 'synthetic-token' } },
   }, { AbortController, URLSearchParams, setTimeout, clearTimeout, fetch: async (url, init) => {
     calls.push({ url, init });

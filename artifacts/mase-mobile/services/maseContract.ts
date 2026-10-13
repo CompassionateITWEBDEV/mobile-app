@@ -1,6 +1,9 @@
 export const MASE_ENDPOINTS = {
   login: '/api/v1/mobile/auth/login',
   refresh: '/api/v1/mobile/auth/refresh',
+  // Proposed EMR contracts: absent on upstream main, explicitly unavailable until deployed.
+  accountDeletionEligibility: '/api/v1/mobile/account/deletion-eligibility',
+  accountDelete: '/api/v1/mobile/account/delete',
   checkin: '/api/v1/mobile/checkin',
   appointments: '/api/v1/mobile/appointments',
   biometricCheckin: '/api/v1/mobile/biometric-checkin',

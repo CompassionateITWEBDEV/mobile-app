@@ -14,6 +14,7 @@
     "test:appointments": "node --test scripts/appointments-regression.test.mjs",
     "test:session": "node --test scripts/session-regression.test.mjs",
     "test:operations": "node --test scripts/operations-regression.test.mjs",
+    "test:account-deletion": "node --test scripts/account-deletion-regression.test.mjs",
     "test:deployment": "node --test scripts/deployment-regression.test.cjs"
   },
   "devDependencies": {

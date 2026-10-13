@@ -2,6 +2,7 @@ import { config, invalidApiConfigurationMessage, missingApiConfigurationMessage 
 import { MASE_ENDPOINTS } from '@/services/maseContract';
 import { parseAppointmentAssignment } from '@/services/appointmentContract';
 import { parseDevices, parseAlerts, parseAlertMutation, parseAdminQueue } from '@/services/liveOperationsContract';
+import { parseAccountDeletionEligibility, parseAccountDeletionResult, type AccountDeletionEligibility, type AccountDeletionResult } from '@/services/accountDeletionContract';
 import type { AdminQueue, AlertFilters } from '@/types/operations';
 import { sessionStore, type MASEActorMetadata } from '@/services/session';
 import type {
@@ -73,6 +74,8 @@ export class MASEApiError extends Error {
 }
 
 export interface MASEApi {
+  getAccountDeletionEligibility(): Promise<AccountDeletionEligibility>;
+  requestAccountDeletion(confirmation: string): Promise<AccountDeletionResult>;
   getIntakeAdmissions(): Promise<unknown>;
   getIntakeProgress(patientId: string): Promise<unknown>;
   getIntakeBlockers(patientId: string): Promise<unknown>;
@@ -280,6 +283,12 @@ const mockState = {
 };
 
 export class MockMASEApi implements MASEApi {
+  getAccountDeletionEligibility = async (): Promise<AccountDeletionEligibility> => {
+    throw new MASEApiError('Account deletion requires a live patient session.', 'contract-unsupported');
+  };
+  requestAccountDeletion = async (_confirmation: string): Promise<AccountDeletionResult> => {
+    throw new MASEApiError('Account deletion requires the EMR endpoint.', 'contract-unsupported');
+  };
   getIntakeBlockers = async (_patientId: string): Promise<unknown> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
   getAdminCheckInQueue = async (): Promise<AdminQueue> => { throw new MASEApiError('Admin feeds require a live admin session.', 'contract-unsupported'); };
   acknowledgeAlert = async (_id: string): Promise<void> => { throw new MASEApiError('Alert acknowledgement requires a live staff session.', 'contract-unsupported'); };
@@ -491,6 +500,31 @@ export class MockMASEApi implements MASEApi {
 }
 
 export class HttpMASEApi implements MASEApi {
+  getAccountDeletionEligibility = async (): Promise<AccountDeletionEligibility> => {
+    const actor = await sessionStore.getActorMetadata();
+    if (actor?.actorType !== 'patient') throw new MASEApiError('Patient access is required.', 'unauthenticated', 403);
+    return parseAccountDeletionEligibility(await this.request(MASE_ENDPOINTS.accountDeletionEligibility, { method: 'GET' }), actor);
+  };
+  requestAccountDeletion = async (confirmation: string): Promise<AccountDeletionResult> => {
+    if (confirmation !== 'DELETE') throw new MASEApiError('Type DELETE to confirm.', 'invalid-response');
+    const actor = await sessionStore.getActorMetadata();
+    if (actor?.actorType !== 'patient') throw new MASEApiError('Patient access is required.', 'unauthenticated', 403);
+    // Re-check server eligibility at confirmation time, not just when Profile opened.
+    const eligibility = await this.getAccountDeletionEligibility();
+    if (!eligibility.eligible || eligibility.patientId !== actor.id || eligibility.organizationId !== actor.organizationId) {
+      throw new MASEApiError('Self-signup access is required.', 'unauthenticated', 403);
+    }
+    const currentActor = await sessionStore.getActorMetadata();
+    const token = await sessionStore.getAccessToken();
+    if (!token || currentActor?.actorType !== 'patient' || currentActor.id !== actor.id || currentActor.organizationId !== actor.organizationId) {
+      throw new MASEApiError('The session changed. Sign in again.', 'unauthenticated', 403);
+    }
+    // Missing endpoint is a real 404/unavailable stub, never local deletion success.
+    // No automatic retry of this destructive operation after a 401.
+    return parseAccountDeletionResult(await this.request(MASE_ENDPOINTS.accountDelete, {
+      method: 'POST', body: JSON.stringify({ confirmation: 'DELETE' }),
+    }, false, token), actor);
+  };
   getIntakeAdmissions = () => this.request(MASE_ENDPOINTS.intakePatients, { method: 'GET' });
   getIntakeProgress = (patientId: string) => this.request(`${MASE_ENDPOINTS.intakeProgress}?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
   getIntakeBlockers = (patientId: string) => this.request(`${MASE_ENDPOINTS.intakeBlockers}?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
@@ -505,12 +539,15 @@ export class HttpMASEApi implements MASEApi {
     return Promise.reject(new MASEApiError(`MASE V1 does not provide ${name}.`, 'contract-unsupported'));
   }
 
-  private async request(path: string, init?: RequestInit, retry = true): Promise<unknown> {
+  private async request(path: string, init?: RequestInit, retry = true, expectedAccessToken?: string): Promise<unknown> {
     if (!this.baseUrl) throw new MASEApiError(missingApiConfigurationMessage, 'configuration');
     if (config.environment !== 'development' && !/^https:\/\//i.test(this.baseUrl)) {
       throw new MASEApiError(invalidApiConfigurationMessage, 'configuration');
     }
     const token = await sessionStore.getAccessToken();
+    if (expectedAccessToken && token !== expectedAccessToken) {
+      throw new MASEApiError('The session changed. Sign in again.', 'unauthenticated', 403);
+    }
     const publicAuthRoute = path === MASE_ENDPOINTS.login || path === MASE_ENDPOINTS.refresh;
     if (!token && !publicAuthRoute) throw new MASEApiError('A signed-in MASE session is required.', 'unauthenticated', 401);
     const controller = new AbortController();
