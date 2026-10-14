@@ -34,7 +34,7 @@ test('role navigators remain stable and preserve product differences', () => {
 test('route access is protected by actor and environment', () => {
   assert.match(root, /Stack\.Protected guard=\{hasSession\}/);
   assert.match(root, /Stack\.Protected guard=\{role === 'patient'\}[\s\S]*name="check-in"/);
-  assert.match(root, /Stack\.Protected guard=\{hasSession && role === 'staff'\}[\s\S]*name="field-visits"/);
+  assert.match(root, /Stack\.Protected guard=\{hasSession && role === 'staff' && featureEnabled\('evv'\)\}[\s\S]*name="field-visits"/);
   assert.match(root, /Stack\.Protected guard=\{hasSession && config\.isMockMode\}[\s\S]*name="take-home"/);
   assert.match(root, /Stack\.Protected guard=\{!hasSession\}[\s\S]*name="sign-in"/);
   assert.doesNotMatch(root, /Stack\.Screen name="sign-in"[^]*hasSession/);

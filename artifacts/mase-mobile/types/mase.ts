@@ -70,7 +70,7 @@ export interface AppNotification {
   timestamp: string;
   kind: 'appointment' | 'message' | 'take-home' | 'field-visit' | 'device' | 'intake' | 'check-in' | 'clinical';
   read: boolean;
-  source?: 'intake_queue' | 'check_in' | 'clinical';
+  source?: 'intake_queue' | 'check_in' | 'clinical' | 'chart' | 'callback';
   acknowledged?: boolean;
   priority?: string;
 }

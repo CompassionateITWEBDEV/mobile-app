@@ -3,3 +3,5 @@
 - [MASE publishing requirements](mase-publishing.md) — retain Patient/Staff web sign-in at the published root alongside the native Expo experience.
 - [Web session security](mase-web-session-security.md) — keep browser credentials memory-only; persistent web login needs a deliberate backend auth design.
 - [MASE account lifecycle](mase-account-lifecycle.md) — self-signup-only patient deletion; clinic-managed accounts and legally retained medical records stay EMR-owned.
+- [MASE extension boundaries](mase-extension-boundaries.md) — Eva, dose accountability, and alerts require an approved app-only plan; no backend changes or publishing.
+- [MASE preview verification](mase-preview-verification.md) — early Expo captures may precede settled hydration; confirm DOM before diagnosing a blank-screen bug.

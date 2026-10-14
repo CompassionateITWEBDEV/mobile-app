@@ -20,6 +20,8 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { getNotificationRoute } from '@/services/pushNotifications';
 import { config } from '@/config/env';
+import { Platform } from 'react-native';
+import { SAFE_PUSH_BODY, SAFE_PUSH_TITLE, safeCarePush, signalCareAlerts } from '@/services/carePush';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -30,7 +32,7 @@ if (domain) setBaseUrl(`https://${domain}`);
 
 function RootLayoutNav() {
   const router = useRouter();
-  const { hasSession, hydrated, role } = useApp();
+  const { hasSession, hydrated, role, featureEnabled } = useApp();
   useEffect(() => {
     if (!config.isMockMode) return;
     const received = Notifications.addNotificationReceivedListener(() => undefined);
@@ -43,28 +45,55 @@ function RootLayoutNav() {
       response.remove();
     };
   }, [router]);
+  useEffect(() => {
+    if (config.isMockMode || !hasSession || !featureEnabled('alerts') || Platform.OS === 'web') return;
+    let active = true;
+    const openAlert = (response: Notifications.NotificationResponse) => {
+      const content = response.notification.request.content;
+      const id = safeCarePush(content.data);
+      if (!active || !id || content.title !== SAFE_PUSH_TITLE || content.body !== SAFE_PUSH_BODY) return;
+      signalCareAlerts();
+      router.push({ pathname: '/care-alert', params: { id } });
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    };
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      if (active && safeCarePush(notification.request.content.data)) signalCareAlerts();
+    });
+    const response = Notifications.addNotificationResponseReceivedListener(openAlert);
+    void Notifications.getLastNotificationResponseAsync().then((last) => {
+      if (last) openAlert(last);
+    }).catch(() => undefined);
+    return () => { active = false; received.remove(); response.remove(); };
+  }, [hasSession, role, router, featureEnabled('alerts')]);
   if (!hydrated) return null;
   return (
     <Stack screenOptions={{ headerShown: false, headerBackTitle: 'Back' }}>
       <Stack.Protected guard={hasSession}>
         <Stack.Screen name="(tabs)" />
         <Stack.Protected guard={role === 'patient'}>
-          <Stack.Screen name="check-in" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="bio-psycho-social" options={{ presentation: 'modal' }} />
+          <Stack.Protected guard={featureEnabled('checkIn')}><Stack.Screen name="check-in" options={{ presentation: 'modal' }} /></Stack.Protected>
+          <Stack.Protected guard={featureEnabled('intake')}><Stack.Screen name="bio-psycho-social" options={{ presentation: 'modal' }} /></Stack.Protected>
         </Stack.Protected>
-        <Stack.Screen name="telehealth" options={{ presentation: 'modal' }} />
-        <Stack.Protected guard={!config.isMockMode && role === 'patient'}>
+        <Stack.Protected guard={featureEnabled('telehealth')}><Stack.Screen name="telehealth" options={{ presentation: 'modal' }} /></Stack.Protected>
+        <Stack.Protected guard={!config.isMockMode}>
+          <Stack.Protected guard={featureEnabled('consents') || featureEnabled('evaSessions')}><Stack.Screen name="eva" /></Stack.Protected>
+          <Stack.Protected guard={featureEnabled('alerts')}><Stack.Screen name="care-alert" /></Stack.Protected>
+          <Stack.Protected guard={role === 'patient' && featureEnabled('takehome') && featureEnabled('consents')}>
+            <Stack.Screen name="take-home-dose" />
+          </Stack.Protected>
+        </Stack.Protected>
+        <Stack.Protected guard={!config.isMockMode && role === 'patient' && featureEnabled('accountDeletion')}>
           <Stack.Screen name="delete-account" options={{ presentation: 'modal' }} />
         </Stack.Protected>
       </Stack.Protected>
-      <Stack.Protected guard={hasSession && role === 'staff'}>
+      <Stack.Protected guard={hasSession && role === 'staff' && featureEnabled('evv')}>
         <Stack.Screen name="field-visits" />
       </Stack.Protected>
       <Stack.Protected guard={hasSession && config.isMockMode}>
         <Stack.Screen name="take-home" options={{ presentation: 'modal' }} />
         <Stack.Screen name="intake" options={{ presentation: 'modal' }} />
       </Stack.Protected>
-      <Stack.Protected guard={hasSession && role === 'staff'}>
+      <Stack.Protected guard={hasSession && role === 'staff' && featureEnabled('devices')}>
         <Stack.Screen name="devices" />
       </Stack.Protected>
       <Stack.Protected guard={!hasSession}>

@@ -14,9 +14,9 @@ import { useApp } from '@/store/AppContext';
 export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { role, profile, hasSession, setRole, endSession } = useApp();
+  const { role, profile, hasSession, setRole, endSession, featureEnabled } = useApp();
   const isStaff = role === 'staff';
-  const livePatient = !config.isMockMode && hasSession && role === 'patient';
+  const livePatient = !config.isMockMode && hasSession && role === 'patient' && featureEnabled('accountDeletion');
   const { feed: deletionFeed, loading: deletionLoading, refresh: refreshDeletion } = useOperationalFeed(loadAccountDeletionEligibility, livePatient);
   const canDelete = livePatient && deletionFeed?.status === 'available' && deletionFeed.data.eligible === true;
   const deletionNotice = livePatient && deletionFeed && deletionFeed.status !== 'available' ? deletionFeed : null;

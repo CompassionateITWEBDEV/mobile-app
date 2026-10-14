@@ -153,7 +153,7 @@ test('supported empty feeds are different from unavailable feeds', async () => {
     assert.equal(result.data.length, 0);
   }
 });
-test('intake HTTP reads use existing bearer client and exact mobile contract URLs', async () => {
+test('intake reads use bearer auth and forbidden legacy patient selectors never reach the network', async () => {
   const calls = [];
   const api = load('services/maseApi.ts', {
     '@/config/env': { config: { environment: 'production', isMockMode: false, apiBaseUrl: 'https://mase.test' } },
@@ -169,11 +169,10 @@ test('intake HTTP reads use existing bearer client and exact mobile contract URL
     },
   }).maseApi;
   await api.getIntakeAdmissions();
-  await api.getIntakeProgress('synthetic/patient');
-  await api.getIntakeBlockers('synthetic/patient');
+  await assert.rejects(api.getIntakeProgress('synthetic/patient'), /identity selectors/);
+  await assert.rejects(api.getIntakeBlockers('synthetic/patient'), /identity selectors/);
   assert.equal(calls[0].url, 'https://mase.test/api/v1/mobile/intake/patients');
-  assert.equal(calls[1].url, 'https://mase.test/api/v1/mobile/intake/progress?patient_id=synthetic%2Fpatient');
-  assert.equal(calls[2].url, 'https://mase.test/api/v1/mobile/intake/blockers?patient_id=synthetic%2Fpatient');
+  assert.equal(calls.length, 1);
   for (const call of calls) {
     assert.equal(call.init.method, 'GET');
     assert.equal(call.init.headers.Authorization, 'Bearer synthetic-token');
@@ -184,7 +183,7 @@ test('admin routes are protected at navigator and screen levels before loading a
   const tabs = readFileSync(resolve(root, 'app/(tabs)/_layout.tsx'), 'utf8');
   const adminScreen = readFileSync(resolve(root, 'app/(tabs)/admin-tab.tsx'), 'utf8');
   const context = readFileSync(resolve(root, 'store/AppContext.tsx'), 'utf8');
-  assert.match(tabs, /Tabs\.Protected guard=\{isAdmin\}[\s\S]*?name="admin-tab"/);
+  assert.match(tabs, /Tabs\.Protected guard=\{isAdmin && \(featureEnabled\('intake'\) \|\| featureEnabled\('checkInQueue'\)\)\}[\s\S]*?name="admin-tab"/);
   assert.match(tabs, /Tabs\.Protected guard=\{false\}[\s\S]*?name="admin-tab"/);
   assert.match(adminScreen, /if \(!isAdmin\) return <Redirect href="\/" \/>;/);
   assert.match(context, /!config\.isMockMode && hasSession && isAdminActor\(sessionActor\)/);

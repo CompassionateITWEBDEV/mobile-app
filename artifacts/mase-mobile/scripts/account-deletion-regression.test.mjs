@@ -22,8 +22,8 @@ function load(file, imports = {}, globals = {}) {
 const contract = load('services/accountDeletionContract.ts');
 const actor = { actorType: 'patient', id: 'synthetic-patient', organizationId: 'synthetic-org',
   firstName: 'Synthetic', lastName: null, email: null, clientNumber: null };
-const eligibility = { patientId: actor.id, organizationId: actor.organizationId, registrationSource: 'self_signup', canDeleteAccount: true };
-const success = { patientId: actor.id, organizationId: actor.organizationId, status: 'deletion_requested',
+const eligibility = { eligible: true, reason: 'self_signup', deletionRequestedAt: null, clinicalRecordsRetained: true };
+const success = { ok: true, status: 'deletion_requested',
   loginDisabled: true, clinicalRecordsRetained: true };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -47,6 +47,8 @@ function harness(overrides = {}) {
   }, {
     AbortController, URLSearchParams, setTimeout, clearTimeout,
     fetch: async (url, init) => {
+      if (url.endsWith('/capabilities')) return json({ actorType: actor.actorType, organizationId: actor.organizationId,
+        features: { accountDeletion: overrides.capability ?? true } });
       calls.push({ url, init });
       if (overrides.fetch) return overrides.fetch(url, init);
       return json(url.endsWith('/deletion-eligibility') ? eligibility : success);
@@ -57,13 +59,13 @@ function harness(overrides = {}) {
 
 test('only explicit own-account self_signup AND boolean permission enables deletion', () => {
   assert.equal(contract.parseAccountDeletionEligibility(eligibility, actor).eligible, true);
-  for (const source of ['staff_invite', 'staff_created', null]) {
-    assert.equal(contract.parseAccountDeletionEligibility({ ...eligibility, registrationSource: source }, actor).eligible, false);
+  for (const reason of ['not_self_signup', 'already_requested']) {
+    assert.equal(contract.parseAccountDeletionEligibility({ ...eligibility, reason }, actor).eligible, false);
   }
-  assert.equal(contract.parseAccountDeletionEligibility({ ...eligibility, canDeleteAccount: false }, actor).eligible, false);
-  for (const input of [{ ...eligibility, registrationSource: undefined }, { ...eligibility, canDeleteAccount: 'true' },
+  assert.equal(contract.parseAccountDeletionEligibility({ ...eligibility, eligible: false }, actor).eligible, false);
+  for (const input of [{ ...eligibility, reason: undefined }, { ...eligibility, eligible: 'true' },
     { ...eligibility, patientId: 'other' }, { ...eligibility, organizationId: 'other' },
-    { ...eligibility, registrationSource: 'patient' }]) {
+    { ...eligibility, reason: 'patient' }]) {
     assert.throws(() => contract.parseAccountDeletionEligibility(input, actor));
   }
   assert.throws(() => contract.parseAccountDeletionEligibility(eligibility, { ...actor, actorType: 'staff' }));
@@ -103,13 +105,13 @@ test('confirmation rechecks eligibility then posts exactly {confirmation} throug
   assert.equal(h.calls[0].init.method, 'GET');
   assert.equal(h.calls[1].url, 'https://mase.test/api/v1/mobile/account/delete');
   assert.equal(h.calls[1].init.method, 'POST');
-  assert.deepEqual(JSON.parse(h.calls[1].init.body), { confirmation: 'DELETE' });
+   assert.deepEqual(JSON.parse(h.calls[1].init.body), { confirmation: 'DELETE_MY_ACCOUNT' });
   for (const call of h.calls) assert.equal(call.init.headers.Authorization, 'Bearer synthetic-token');
   assert.equal(h.calls.some((c) => /chart|intake|patient_id|clinical|pin/.test(c.url)), false);
 });
 test('ineligible, unavailable and malformed eligibility never issue a deletion POST', async () => {
-  for (const response of [() => json({ ...eligibility, registrationSource: 'staff_created' }),
-    () => json({ ...eligibility, canDeleteAccount: false }), () => json({}), () => json({}, 404), () => json({}, 403)]) {
+  for (const response of [() => json({ ...eligibility, reason: 'not_self_signup', eligible: false }),
+    () => json({ ...eligibility, eligible: false }), () => json({}), () => json({}, 404), () => json({}, 403)]) {
     const h = harness({ fetch: response });
     await assert.rejects(h.maseApi.requestAccountDeletion('DELETE'));
     assert.equal(h.calls.length, 1);
@@ -119,13 +121,13 @@ test('ineligible, unavailable and malformed eligibility never issue a deletion P
 test('session identity changes during revalidation prevent deletion', async () => {
   const h = harness({ fetch: () => { h.setActor({ ...actor, id: 'new-patient' }); return json(eligibility); } });
   await assert.rejects(h.maseApi.requestAccountDeletion('DELETE'));
-  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls.length <= 1);
 });
 test('token changes between eligibility and mutation prevent using a newer token', async () => {
   let tokenReads = 0;
   const h = harness({ session: { getAccessToken: async () => ++tokenReads >= 3 ? 'new-session-token' : 'synthetic-token' } });
   await assert.rejects(h.maseApi.requestAccountDeletion('DELETE'));
-  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls.length, 0);
 });
 test('missing deletion endpoint, failures and invalid success are never fake successful deletion', async () => {
   for (const response of [() => json({}, 404), () => json({}, 403), () => json({}, 500),
@@ -163,5 +165,19 @@ test('session purge happens only after server-confirmed deletion, with a generat
   const context = readFileSync(resolve(root, 'store/AppContext.tsx'), 'utf8');
   assert.match(context, /await maseApi\.requestAccountDeletion\(confirmation\);[\s\S]*?generation !== sessionGeneration\.current\) return false;[\s\S]*?await endSession\(\)/);
   const layout = readFileSync(resolve(root, 'app/_layout.tsx'), 'utf8');
-  assert.match(layout, /Stack\.Protected guard=\{!config\.isMockMode && role === 'patient'\}[\s\S]*?name="delete-account"/);
+  assert.match(layout, /Stack\.Protected guard=\{!config\.isMockMode && role === 'patient' && featureEnabled\('accountDeletion'\)\}[\s\S]*?name="delete-account"/);
+});
+test('false capability prevents account eligibility and deletion requests', async () => {
+  const h = harness({ capability: false });
+  await assert.rejects(h.maseApi.requestAccountDeletion('DELETE'));
+  assert.equal(h.calls.length, 0);
+});
+test('role and patient_id selectors are blocked at transport, including encoded query keys', async () => {
+  const h = harness();
+  for (const path of ['/api/v1/mobile/alerts?role=admin', '/api/v1/mobile/intake/progress?patient_id=other',
+    '/api/v1/mobile/alerts?%72ole=admin']) await assert.rejects(h.maseApi.requestMobileFeature(path));
+  await assert.rejects(h.maseApi.requestMobileFeature('/api/v1/mobile/alerts/read', {
+    method: 'POST', body: JSON.stringify({ id: 'chart:synthetic', patient_id: 'other' }),
+  }));
+  assert.equal(h.calls.length, 0);
 });

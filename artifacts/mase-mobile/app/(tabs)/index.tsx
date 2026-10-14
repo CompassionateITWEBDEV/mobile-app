@@ -4,12 +4,13 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { ActionButton, BrandMark, DevBanner, FeatureCard, NoticeCard, ScreenShell, ScreenHeader, StatusPill } from '@/components/mase-ui';
+import { CareAlertBanner } from '@/components/care-alert-banner';
 import { isDevelopmentMockMode, useApp } from '@/store/AppContext';
 
 export default function HomeScreen() {
   const router = useRouter();
   const colors = useColors();
-  const { role, isAdmin, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, intake, isRefreshing, refreshData, lastError } = useApp();
+  const { role, isAdmin, featureEnabled, profile, appointment, checkInStatus, takeHomeEvent, fieldVisits, devices, intake, isRefreshing, refreshData, lastError } = useApp();
   const isStaff = role === 'staff';
 
   return (
@@ -23,12 +24,13 @@ export default function HomeScreen() {
         <BrandMark />
       </View>
       {lastError ? <NoticeCard icon="wifi-off" title="MASE connection unavailable" body={lastError} tone="warning" /> : null}
+      {!isDevelopmentMockMode && featureEnabled('alerts') ? <CareAlertBanner /> : null}
       {isStaff ? (
         <StaffHome router={router} fieldVisitCount={fieldVisits.length} deviceCount={devices.length} colors={colors} live={!isDevelopmentMockMode} />
       ) : (
         <PatientHome router={router} appointment={appointment} checkInStatus={checkInStatus} takeHomeAvailable={Boolean(takeHomeEvent)} intake={intake} colors={colors} live={!isDevelopmentMockMode} />
       )}
-      {isAdmin ? <FeatureCard icon="shield" title="Admin" description="Review pending intake, today’s check-in queue, and alerts." onPress={() => router.push('/admin-tab' as Href)} /> : null}
+      {isAdmin && (featureEnabled('intake') || featureEnabled('checkInQueue')) ? <FeatureCard icon="shield" title="Admin" description="Review pending intake, today’s check-in queue, and alerts." onPress={() => router.push('/admin-tab' as Href)} /> : null}
       <ActionButton label="Refresh MASE data" icon="refresh-cw" variant="outline" loading={isRefreshing} onPress={() => void refreshData()} />
       <Text style={[styles.footerNote, { color: colors.mutedForeground }]}>
         {isStaff ? 'Only features authorized by MASE are shown.' : 'Your care team and MASE remain the source of truth.'}
@@ -38,10 +40,11 @@ export default function HomeScreen() {
 }
 
 function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, intake, colors, live }: { router: ReturnType<typeof useRouter>; appointment: ReturnType<typeof useApp>['appointment']; checkInStatus: ReturnType<typeof useApp>['checkInStatus']; takeHomeAvailable: boolean; intake: ReturnType<typeof useApp>['intake']; colors: ReturnType<typeof useColors>; live: boolean }) {
+  const { featureEnabled } = useApp();
   return (
     <>
       <ScreenHeader eyebrow="Patient companion" title="Your care, connected." subtitle="The essentials for today, kept simple." />
-      <View style={[styles.appointmentCard, { backgroundColor: colors.navy }]}>
+      {featureEnabled('appointments') ? <View style={[styles.appointmentCard, { backgroundColor: colors.navy }]}>
         <View style={styles.appointmentTop}>
           <Text style={[styles.overline, { color: colors.accent }]}>NEXT APPOINTMENT</Text>
           <StatusPill label={checkInStatus} tone={checkInStatus === 'Not Checked In' ? 'warning' : 'success'} />
@@ -55,26 +58,29 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
               <Feather name="map-pin" size={15} color={colors.accent} />
               <Text style={[styles.appointmentMetaText, { color: colors.accent }]}>{appointment.locationLabel}</Text>
             </View>
-            {appointment.telehealthAvailable ? (
+            {appointment.telehealthAvailable && featureEnabled('telehealth') ? (
               <ActionButton label="Open telehealth appointment" icon="video" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} />
             ) : null}
           </>
         ) : <Text style={[styles.appointmentTitle, { color: colors.card }]}>{live ? 'No appointment loaded' : 'No appointment scheduled'}</Text>}
-      </View>
+      </View> : null}
       <View style={styles.featureStack}>
-        <FeatureCard icon="check-circle" title="Check in" description="Let your care team know you’ve arrived." tint="primary" onPress={() => router.push('/check-in')} badge={checkInStatus === 'Not Checked In' ? 'Ready' : 'Checked in'} />
+        {featureEnabled('checkIn') ? <FeatureCard icon="check-circle" title="Check in" description="Let your care team know you’ve arrived." tint="primary" onPress={() => router.push('/check-in')} badge={checkInStatus === 'Not Checked In' ? 'Ready' : 'Checked in'} /> : null}
          {!live && intake ? (
            <FeatureCard icon="file-text" title="Admission intake" description={`${intake.completionPercentage}% complete · ${intake.dueLabel ?? 'Assigned by MASE'}`} tint="primary" onPress={() => router.push('/intake' as Href)} badge={intake.status === 'submitted' ? 'Review' : intake.status === 'not-started' ? 'Start' : 'Resume'} />
         ) : null}
-         <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/bio-psycho-social')} badge="Draft" />
+         {featureEnabled('intake') ? <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/bio-psycho-social')} badge="Draft" /> : null}
          {!live ? <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} /> : null}
-         {appointment?.telehealthAvailable ? <FeatureCard icon="video" title="Telehealth" description="Open your assigned MASE visit." tint="navy" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} /> : null}
+         {live && featureEnabled('takehome') && featureEnabled('consents') ? <FeatureCard icon="package" title="Take-home dose" description="Verify a take-home dose with MASE." tint="coral" onPress={() => router.push('/take-home-dose' as Href)} /> : null}
+         {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the MASE voice assistant. Not for emergencies." tint="navy" onPress={() => router.push('/eva' as Href)} /> : null}
+         {appointment?.telehealthAvailable && featureEnabled('telehealth') ? <FeatureCard icon="video" title="Telehealth" description="Open your assigned MASE visit." tint="navy" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} /> : null}
       </View>
     </>
   );
 }
 
 function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { router: ReturnType<typeof useRouter>; fieldVisitCount: number; deviceCount: number; colors: ReturnType<typeof useColors>; live: boolean }) {
+  const { featureEnabled } = useApp();
   return (
     <>
       <ScreenHeader eyebrow="Staff companion" title="Ready when you are." subtitle="A focused bridge to the MASE workflows you’re authorized to use." />
@@ -83,8 +89,9 @@ function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { rou
         <View style={styles.staffHeroCopy}><Text style={[styles.staffHeroTitle, { color: colors.foreground }]}>MASE access is active</Text><Text style={[styles.staffHeroBody, { color: colors.mutedForeground }]}>Permissions are supplied by your organization.</Text></View>
       </View>
       <View style={styles.featureStack}>
-        <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} />
-        <FeatureCard icon="radio" title="Smart glasses" description={live ? 'View device registrations and connection status from MASE EMR.' : `${deviceCount} preview wearable${deviceCount === 1 ? '' : 's'}.`} tint="navy" onPress={() => router.push('/devices')} />
+        {featureEnabled('evv') ? <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} /> : null}
+        {featureEnabled('devices') ? <FeatureCard icon="radio" title="Smart glasses" description={live ? 'View device registrations and connection status from MASE EMR.' : `${deviceCount} preview wearable${deviceCount === 1 ? '' : 's'}.`} tint="navy" onPress={() => router.push('/devices')} /> : null}
+         {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the staff Eva line. Not for emergencies." tint="primary" onPress={() => router.push('/eva' as Href)} /> : null}
          {!live ? <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} /> : null}
       </View>
     </>

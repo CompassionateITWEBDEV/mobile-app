@@ -9,11 +9,12 @@ import { Tabs } from 'expo-router';
 type TabScreenOptions = NonNullable<React.ComponentProps<typeof Tabs>['screenOptions']>;
 
 function PatientTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
+  const { featureEnabled } = useApp();
   return (
     <Tabs screenOptions={screenOptions}>
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Feather name="home" size={22} color={color} /> }} />
-      <Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} /> }} />
-      <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
+      <Tabs.Protected guard={featureEnabled('messages')}><Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} /> }} /></Tabs.Protected>
+      <Tabs.Protected guard={featureEnabled('alerts')}><Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} /></Tabs.Protected>
       <Tabs.Protected guard={false}>
         <Tabs.Screen name="admin-tab" options={{ tabBarButton: () => null }} />
       </Tabs.Protected>
@@ -29,18 +30,18 @@ function PatientTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
 }
 
 function StaffTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
-  const { isAdmin } = useApp();
+  const { isAdmin, featureEnabled } = useApp();
   return (
     <Tabs screenOptions={screenOptions}>
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Feather name="home" size={22} color={color} /> }} />
-      <Tabs.Screen name="field-visits-tab" options={{ title: 'Visits', tabBarIcon: ({ color }) => <Feather name="map-pin" size={21} color={color} /> }} />
-      <Tabs.Screen name="devices-tab" options={{ title: 'Devices', tabBarIcon: ({ color }) => <Feather name="radio" size={21} color={color} /> }} />
-      <Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} />
-      <Tabs.Protected guard={isAdmin}>
+      <Tabs.Protected guard={featureEnabled('evv')}><Tabs.Screen name="field-visits-tab" options={{ title: 'Visits', tabBarIcon: ({ color }) => <Feather name="map-pin" size={21} color={color} /> }} /></Tabs.Protected>
+      <Tabs.Protected guard={featureEnabled('devices')}><Tabs.Screen name="devices-tab" options={{ title: 'Devices', tabBarIcon: ({ color }) => <Feather name="radio" size={21} color={color} /> }} /></Tabs.Protected>
+      <Tabs.Protected guard={featureEnabled('alerts')}><Tabs.Screen name="notifications" options={{ title: 'Alerts', tabBarIcon: ({ color }) => <Feather name="bell" size={21} color={color} /> }} /></Tabs.Protected>
+      <Tabs.Protected guard={isAdmin && (featureEnabled('intake') || featureEnabled('checkInQueue'))}>
         <Tabs.Screen name="admin-tab" options={{ title: 'Admin', tabBarIcon: ({ color }) => <Feather name="shield" size={21} color={color} /> }} />
       </Tabs.Protected>
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
-      <Tabs.Screen name="messages" options={{ tabBarButton: () => null }} />
+      <Tabs.Protected guard={featureEnabled('messages')}><Tabs.Screen name="messages" options={{ tabBarButton: () => null }} /></Tabs.Protected>
     </Tabs>
   );
 }

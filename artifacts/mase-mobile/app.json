@@ -26,7 +26,22 @@
     },
     "plugins": [
       "expo-router",
-      "expo-camera",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Use the camera to scan your assigned take-home bottle, verify your identity with your consent, and confirm consumption.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "With your consent, MASE uses your current location to verify your authorized take-home dose location.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
       "expo-notifications",
       "expo-secure-store"
     ],

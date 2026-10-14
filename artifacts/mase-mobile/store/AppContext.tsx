@@ -2,8 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { purgeCameraCache } from '@/services/cameraPrivacy';
+import { detachCarePush, forgetCarePush } from '@/services/carePush';
 import { config } from '@/config/env';
 import { maseApi } from '@/services/maseApi';
+import { loadMobileCapabilities } from '@/services/careApi';
+import type { CareCapabilities, MobileFeature } from '@/types/care';
 import { getCheckInAppointmentId } from '@/services/appointmentContract';
 import { sessionStore, subscribeToSession, type MASEActorMetadata } from '@/services/session';
 import { isAdminActor } from '@/services/operationalContract';
@@ -24,6 +29,7 @@ import type {
 } from '@/types/mase';
 
 interface AppContextValue {
+  featureEnabled: (feature: import('@/types/care').MobileFeature) => boolean;
   isAdmin: boolean;
   hydrated: boolean;
   hasSession: boolean;
@@ -77,8 +83,11 @@ function profileFromActor(actor: MASEActorMetadata): UserProfile {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const clinicalQueries = useQueryClient();
   const [hydrated, setHydrated] = useState(false);
   const [hasSession, setHasSession] = useState(config.isMockMode);
+  const [mobileCapabilities, setMobileCapabilities] = useState<CareCapabilities | null>(null);
+  const featureEnabled = (feature: MobileFeature) => config.isMockMode || mobileCapabilities?.features[feature] === true;
   const [sessionActor, setSessionActor] = useState<MASEActorMetadata | null>(null);
   const isAdmin = !config.isMockMode && hasSession && isAdminActor(sessionActor);
   const [role, setRoleState] = useState<UserRole>('patient');
@@ -98,7 +107,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sessionGeneration = useRef(0);
 
   const purgeClinicalState = () => {
+    clinicalQueries.clear();
+    purgeCameraCache();
+    forgetCarePush();
     setSessionActor(null);
+    setMobileCapabilities(null);
     setProfile(defaultProfile);
     setAppointment(null);
     setCheckInStatus('Not Checked In');
@@ -119,7 +132,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLastError(null);
     try {
       if (!config.isMockMode) {
-        const bpsRequest = selectedRole === 'patient'
+        const capabilityFeed = await loadMobileCapabilities();
+        if (generation !== sessionGeneration.current) return;
+        if (capabilityFeed.status !== 'available') {
+          setMobileCapabilities(null);
+          setLastError(capabilityFeed.message);
+          return;
+        }
+        setMobileCapabilities(capabilityFeed.data);
+        const features = capabilityFeed.data.features;
+        const bpsRequest = selectedRole === 'patient' && features.intake
           ? maseApi.getBioPsychoSocialDraft()
               .then((draft) => ({ status: 'available' as const, draft }))
               .catch((error: unknown) => ({
@@ -129,10 +151,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               }))
           : Promise.resolve({ status: 'hidden' as const });
         const [nextMessages, nextVisits, nextBps, assignment] = await Promise.all([
-          maseApi.getMessages(),
-          selectedRole === 'staff' ? maseApi.getFieldVisits() : Promise.resolve([]),
+          features.messages ? maseApi.getMessages() : Promise.resolve([]),
+          selectedRole === 'staff' && features.evv ? maseApi.getFieldVisits() : Promise.resolve([]),
           bpsRequest,
-          selectedRole === 'patient'
+          selectedRole === 'patient' && features.appointments
             ? maseApi.getNextAppointment()
                 .then((value) => ({ value, error: null }))
                 .catch((error: unknown) => ({
@@ -231,6 +253,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const bootstrap = async () => {
+      if (!purgeCameraCache()) {
+        await sessionStore.clear();
+        setHasSession(false);
+        setHydrated(true);
+        return;
+      }
       const savedRole = await AsyncStorage.getItem('mase-demo-role');
       if (Platform.OS !== 'web' && (await SecureStore.getItemAsync('mase-session-state')) === 'signed-out') {
         await SecureStore.deleteItemAsync('mase-session-state');
@@ -256,6 +284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signIn = async (actorType: UserRole, email: string, password: string) => {
+    if (!purgeCameraCache()) throw new Error('Camera privacy cleanup must finish before signing in. Please restart the app.');
     const generation = ++sessionGeneration.current;
     const actor = await maseApi.login(actorType, email, password);
     if (generation !== sessionGeneration.current) return;
@@ -408,14 +437,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const endSession = async () => {
+    // Start unregistering with this actor's token; never delay local data cleanup.
+    const pushCleanup = detachCarePush();
     sessionGeneration.current += 1;
     purgeClinicalState();
     setLastError(null);
-    try {
-      await maseApi.clearSession();
-    } finally {
-      purgeClinicalState();
-    }
+    await maseApi.clearSession();
+    void pushCleanup;
   };
   const deleteMyAccount = async (confirmation: string): Promise<boolean> => {
     if (config.isMockMode || !hasSession || sessionActor?.actorType !== 'patient') {
@@ -431,6 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(
     () => ({
+      featureEnabled,
       isAdmin,
       hydrated,
         hasSession,
@@ -466,6 +495,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
     }),
     [
+      mobileCapabilities,
       isAdmin,
       sessionActor,
       hydrated,

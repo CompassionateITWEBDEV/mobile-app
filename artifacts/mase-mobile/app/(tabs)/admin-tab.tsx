@@ -33,8 +33,9 @@ function derive<T>(feed: Feed<AdminQueue> | null, pick: (q: AdminQueue) => T[]):
 
 function AdminDashboard() {
   const colors = useColors();
-  const intake = useOperationalFeed(loadIntakeQueue);
-  const checkIns = useOperationalFeed(loadAdminCheckIns);
+  const { featureEnabled } = useApp();
+  const intake = useOperationalFeed(loadIntakeQueue, featureEnabled('intake'));
+  const checkIns = useOperationalFeed(loadAdminCheckIns, featureEnabled('checkInQueue'));
   const card = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
   const queueFeed = derive<AdminCheckIn>(checkIns.feed, (q) => q.queue);
   const apptFeed = derive<Appt>(checkIns.feed, (q) => q.appointments);
@@ -45,7 +46,7 @@ function AdminDashboard() {
     <ScreenShell contentStyle={styles.content}>
       <ScreenHeader eyebrow="Admin" title="Clinic queues" subtitle="Sourced from MASE EMR. Intake covers up to the latest 100 admissions." />
 
-      <FeedSection<IntakeQueueItem>
+      {featureEnabled('intake') ? <FeedSection<IntakeQueueItem>
         title="Intake queue"
         icon="file-text"
         feed={intake.feed}
@@ -98,7 +99,7 @@ function AdminDashboard() {
             )}
           </View>
         ))}
-      </FeedSection>
+      </FeedSection> : null}
 
       {stats ? (
         <View style={[card, styles.stats]}>
@@ -118,7 +119,7 @@ function AdminDashboard() {
         </View>
       ) : null}
 
-      <FeedSection<AdminCheckIn>
+      {featureEnabled('checkInQueue') ? <FeedSection<AdminCheckIn>
         title="Today's check-ins"
         icon="map-pin"
         feed={queueFeed}
@@ -145,9 +146,9 @@ function AdminDashboard() {
             </View>
           );
         })}
-      </FeedSection>
+      </FeedSection> : null}
 
-      <FeedSection<Appt>
+      {featureEnabled('checkInQueue') ? <FeedSection<Appt>
         title="Awaiting check-in today"
         icon="calendar"
         feed={apptFeed}
@@ -165,9 +166,9 @@ function AdminDashboard() {
             <Text style={[styles.meta, { color: colors.mutedForeground }]}>{a.time ?? 'Time unknown'} · {a.type}</Text>
           </View>
         ))}
-      </FeedSection>
+      </FeedSection> : null}
 
-      <StaffAlerts />
+      {featureEnabled('alerts') ? <StaffAlerts /> : null}
     </ScreenShell>
   );
 }

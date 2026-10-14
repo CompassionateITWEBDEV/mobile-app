@@ -60,16 +60,17 @@ export function parseDevices(value: unknown): DeviceRecord[] {
 
 export function parseAlert(value: unknown): AppNotification {
   const row = object(value);
-  if (row.source !== 'intake_queue' && row.source !== 'check_in' && row.source !== 'clinical') throw new Error('Invalid alert source.');
+  if (!['intake_queue', 'check_in', 'clinical', 'chart', 'callback'].includes(String(row.source))) throw new Error('Invalid alert source.');
   return {
-    id: text(row.id), source: row.source, title: text(row.title),
+    id: text(row.id), source: row.source as AppNotification['source'], title: text(row.title),
     body: text(row.message), timestamp: nullableText(row.createdAt) || 'Time unavailable',
     kind: row.source === 'intake_queue' ? 'intake' : row.source === 'check_in' ? 'check-in' : 'clinical',
     priority: text(row.priority), read: boolean(row.read), acknowledged: boolean(row.acknowledged),
   };
 }
 export function parseAlerts(value: unknown): AppNotification[] {
-  return rows(object(value).alerts).map(parseAlert);
+  // Chart/callback records have their own care-alert list/detail and actions.
+  return rows(object(value).alerts).filter((entry) => !['chart', 'callback'].includes(String(object(entry).source))).map(parseAlert);
 }
 export function parseAlertMutation(value: unknown, id: string): AppNotification {
   const alert = parseAlert(object(value).alert);

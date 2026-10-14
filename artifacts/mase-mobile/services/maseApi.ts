@@ -74,6 +74,7 @@ export class MASEApiError extends Error {
 }
 
 export interface MASEApi {
+  requestMobileFeature(path: string, init?: RequestInit, expectedAccessToken?: string): Promise<unknown>;
   getAccountDeletionEligibility(): Promise<AccountDeletionEligibility>;
   requestAccountDeletion(confirmation: string): Promise<AccountDeletionResult>;
   getIntakeAdmissions(): Promise<unknown>;
@@ -283,6 +284,9 @@ const mockState = {
 };
 
 export class MockMASEApi implements MASEApi {
+  requestMobileFeature = async (): Promise<never> => {
+    throw new MASEApiError('This feature requires a live EMR contract.', 'contract-unsupported');
+  };
   getAccountDeletionEligibility = async (): Promise<AccountDeletionEligibility> => {
     throw new MASEApiError('Account deletion requires a live patient session.', 'contract-unsupported');
   };
@@ -500,10 +504,28 @@ export class MockMASEApi implements MASEApi {
 }
 
 export class HttpMASEApi implements MASEApi {
+  requestMobileFeature = (path: string, init?: RequestInit, expectedAccessToken?: string): Promise<unknown> => {
+    if (!path.startsWith('/api/v1/mobile/') || path.includes('..')) {
+      return Promise.reject(new MASEApiError('Invalid mobile feature route.', 'invalid-response'));
+    }
+    // Mutations are never silently replayed; callers use server-owned attempt IDs.
+    return this.request(path, init, init?.method === undefined || init.method === 'GET', expectedAccessToken);
+  };
   getAccountDeletionEligibility = async (): Promise<AccountDeletionEligibility> => {
     const actor = await sessionStore.getActorMetadata();
     if (actor?.actorType !== 'patient') throw new MASEApiError('Patient access is required.', 'unauthenticated', 403);
-    return parseAccountDeletionEligibility(await this.request(MASE_ENDPOINTS.accountDeletionEligibility, { method: 'GET' }), actor);
+    const token = await sessionStore.getAccessToken();
+    if (!token) throw new MASEApiError('Session required.', 'unauthenticated', 401);
+    const caps = await this.request('/api/v1/mobile/capabilities', { method: 'GET' }, false, token) as {
+      actorType?: unknown; organizationId?: unknown; features?: { accountDeletion?: unknown };
+    };
+    if (caps?.actorType !== actor.actorType || caps.organizationId !== actor.organizationId ||
+        caps.features?.accountDeletion !== true) throw new MASEApiError('Account deletion unavailable.', 'contract-unsupported');
+    const result = await this.request(MASE_ENDPOINTS.accountDeletionEligibility, { method: 'GET' }, false, token);
+    const current = await sessionStore.getActorMetadata();
+    if (current?.id !== actor.id || current.organizationId !== actor.organizationId ||
+        await sessionStore.getAccessToken() !== token) throw new MASEApiError('Session changed.', 'unauthenticated', 403);
+    return parseAccountDeletionEligibility(result, actor);
   };
   requestAccountDeletion = async (confirmation: string): Promise<AccountDeletionResult> => {
     if (confirmation !== 'DELETE') throw new MASEApiError('Type DELETE to confirm.', 'invalid-response');
@@ -522,7 +544,7 @@ export class HttpMASEApi implements MASEApi {
     // Missing endpoint is a real 404/unavailable stub, never local deletion success.
     // No automatic retry of this destructive operation after a 401.
     return parseAccountDeletionResult(await this.request(MASE_ENDPOINTS.accountDelete, {
-      method: 'POST', body: JSON.stringify({ confirmation: 'DELETE' }),
+      method: 'POST', body: JSON.stringify({ confirmation: 'DELETE_MY_ACCOUNT' }),
     }, false, token), actor);
   };
   getIntakeAdmissions = () => this.request(MASE_ENDPOINTS.intakePatients, { method: 'GET' });
@@ -540,6 +562,17 @@ export class HttpMASEApi implements MASEApi {
   }
 
   private async request(path: string, init?: RequestInit, retry = true, expectedAccessToken?: string): Promise<unknown> {
+    // Identity and permissions come only from the bearer token. Legacy intake
+    // operations needing client identity selectors remain explicitly unavailable.
+    const queryKeys = (path.split('?')[1] ?? '').split('&').map((item) => decodeURIComponent(item.split('=')[0]));
+    let payload: Record<string, unknown> | null = null;
+    if (typeof init?.body === 'string') {
+      try { payload = JSON.parse(init.body); } catch { /* handled by the endpoint */ }
+    }
+    if (queryKeys.includes('role') || queryKeys.includes('patient_id') ||
+        (payload && typeof payload === 'object' && ('role' in payload || 'patient_id' in payload))) {
+      throw new MASEApiError('Client identity selectors are not supported by this mobile contract.', 'contract-unsupported');
+    }
     if (!this.baseUrl) throw new MASEApiError(missingApiConfigurationMessage, 'configuration');
     if (config.environment !== 'development' && !/^https:\/\//i.test(this.baseUrl)) {
       throw new MASEApiError(invalidApiConfigurationMessage, 'configuration');
