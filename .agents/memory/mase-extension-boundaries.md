@@ -9,7 +9,13 @@ For the Eva, take-home dose accountability, and chart/callback alerts work: prop
 
 **How to apply:** Do not treat approval of mobile implementation as approval to change EMR or publish. Unsupported checks and notification delivery must remain explicitly unavailable, not simulated successful clinical operations.
 
-Eva must use a configurable patient/staff phone line, not the sales line. Take-home verification must respect facial-biometric and location consents from self-signup. Keep separate, uncluttered screens and do not cache PHI beyond the session.
+MASE is multi-practice: each onboarded practice has its own Eva patient and staff numbers stored in the EMR database. The app must read the appropriate number for the signed-in user's organization from EMR and show Call Eva only when that organization has a number. Never use a hardcoded/global configured Eva number or the sales line.
+
+**Why:** The user corrected the single-number plan and explicitly requires practice-specific EMR-owned routing.
+
+**How to apply:** Require a bearer-scoped mobile response exposing the organization-specific Eva number; do not send organization/role selectors, fall back to environment phone numbers, or retain a previous organization's number after a session change. Until supported, keep the adapter explicitly unavailable.
+
+Take-home verification must respect facial-biometric and location consents from self-signup. Keep separate, uncluttered screens and do not cache PHI beyond the session.
 
 **Why:** These are explicit product and privacy requirements from the user.
 
