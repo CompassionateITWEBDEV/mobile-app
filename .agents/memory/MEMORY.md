@@ -5,3 +5,4 @@
 - [MASE account lifecycle](mase-account-lifecycle.md) — self-signup-only patient deletion; clinic-managed accounts and legally retained medical records stay EMR-owned.
 - [MASE extension boundaries](mase-extension-boundaries.md) — Eva, dose accountability, and alerts require an approved app-only plan; no backend changes or publishing.
 - [MASE preview verification](mase-preview-verification.md) — early Expo captures may precede settled hydration; confirm DOM before diagnosing a blank-screen bug.
+- [Staff time-clock boundaries](staff-time-clock-boundaries.md) — staff-only, capability-gated GPS punches; EMR decides geofence and clock state, never the client.
