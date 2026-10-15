@@ -90,6 +90,7 @@ function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { rou
       </View>
       <View style={styles.featureStack}>
         {featureEnabled('evv') ? <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} /> : null}
+        {live && featureEnabled('staffTimeClock') ? <FeatureCard icon="clock" title="Time clock" description="Clock in, manage breaks, and review your punches." onPress={() => router.push('/time-clock' as Href)} /> : null}
         {featureEnabled('devices') ? <FeatureCard icon="radio" title="Smart glasses" description={live ? 'View device registrations and connection status from MASE EMR.' : `${deviceCount} preview wearable${deviceCount === 1 ? '' : 's'}.`} tint="navy" onPress={() => router.push('/devices')} /> : null}
          {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the staff Eva line. Not for emergencies." tint="primary" onPress={() => router.push('/eva' as Href)} /> : null}
          {!live ? <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} /> : null}

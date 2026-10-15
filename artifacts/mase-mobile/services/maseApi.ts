@@ -67,6 +67,7 @@ export class MASEApiError extends Error {
     message: string,
     readonly code: 'configuration' | 'unauthenticated' | 'timeout' | 'network' | 'http' | 'invalid-response' | 'contract-unsupported',
     readonly status?: number,
+    readonly allowedEventTypes?: readonly string[],
   ) {
     super(message);
     this.name = 'MASEApiError';
@@ -614,8 +615,17 @@ export class HttpMASEApi implements MASEApi {
       }
       if (!response.ok) {
         let message = `MASE API request failed with status ${response.status}.`;
-        try { const payload = await response.json(); if (payload && typeof payload.error === 'string') message = payload.error; } catch { /* preserve safe fallback */ }
-        throw new MASEApiError(message, response.status === 401 || response.status === 403 ? 'unauthenticated' : 'http', response.status);
+        let allowedEventTypes: string[] | undefined;
+        try {
+          const payload = await response.json();
+          if (payload && typeof payload.error === 'string') message = payload.error;
+          if (response.status === 409 && path.startsWith('/api/v1/mobile/time-clock/') &&
+              Array.isArray(payload.allowed_event_types) &&
+              payload.allowed_event_types.every((value: unknown) => typeof value === 'string' && ['clock_in', 'clock_out', 'break_start', 'break_end'].includes(value))) {
+            allowedEventTypes = [...payload.allowed_event_types];
+          }
+        } catch { /* preserve safe fallback */ }
+        throw new MASEApiError(message, 'http', response.status, allowedEventTypes);
       }
       if (response.status === 204) return undefined;
       const contentType = response.headers.get('content-type') ?? '';

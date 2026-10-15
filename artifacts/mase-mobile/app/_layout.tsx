@@ -89,6 +89,9 @@ function RootLayoutNav() {
       <Stack.Protected guard={hasSession && role === 'staff' && featureEnabled('evv')}>
         <Stack.Screen name="field-visits" />
       </Stack.Protected>
+      <Stack.Protected guard={hasSession && !config.isMockMode && role === 'staff' && featureEnabled('staffTimeClock')}>
+        <Stack.Screen name="time-clock" />
+      </Stack.Protected>
       <Stack.Protected guard={hasSession && config.isMockMode}>
         <Stack.Screen name="take-home" options={{ presentation: 'modal' }} />
         <Stack.Screen name="intake" options={{ presentation: 'modal' }} />

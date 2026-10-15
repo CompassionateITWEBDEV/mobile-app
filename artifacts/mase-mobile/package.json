@@ -16,6 +16,7 @@
     "test:operations": "node --test scripts/operations-regression.test.mjs",
     "test:account-deletion": "node --test scripts/account-deletion-regression.test.mjs",
     "test:care": "node --test scripts/care-regression.test.mjs",
+    "test:time-clock": "node --test scripts/time-clock-regression.test.mjs",
     "test:deployment": "node --test scripts/deployment-regression.test.cjs"
   },
   "devDependencies": {

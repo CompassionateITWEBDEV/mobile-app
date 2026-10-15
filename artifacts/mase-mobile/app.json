@@ -37,7 +37,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "With your consent, MASE uses your current location to verify your authorized take-home dose location.",
+          "locationWhenInUsePermission": "MASE uses location when you request an authorized check-in, take-home verification, or staff time-clock punch. Staff punches can still be recorded without location.",
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false
         }

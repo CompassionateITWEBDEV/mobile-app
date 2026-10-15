@@ -44,6 +44,8 @@ export function parseCapabilities(value: unknown, binding: SessionBinding): Care
   if (raw.actorType !== binding.actorType || raw.organizationId !== binding.organizationId) throw Error('Invalid capability scope.');
   const source = record(raw.features);
   const features = Object.fromEntries(MOBILE_FEATURES.map((key) => [key, flag(source[key])])) as Record<MobileFeature, boolean>;
+  // Optional extension: old capabilities must keep working, never enable implicitly.
+  features.staffTimeClock = source.staffTimeClock === undefined ? false : flag(source.staffTimeClock);
   return { features, careAlerts: features.alerts, acknowledgeCareAlerts: features.alerts,
     takeHome: features.takehome && binding.actorType === 'patient', push: features.pushDevices };
 }

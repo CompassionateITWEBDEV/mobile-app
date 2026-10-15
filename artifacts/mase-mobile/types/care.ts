@@ -12,7 +12,7 @@ export interface CareCapabilities {
   push: boolean;
 }
 export type MobileFeature = 'accountDeletion' | 'consents' | 'takehome' | 'alerts' | 'pushDevices' |
-  'checkIn' | 'checkInQueue' | 'intake' | 'devices' | 'appointments' | 'messages' | 'telehealth' | 'evv' | 'evaSessions';
+  'checkIn' | 'checkInQueue' | 'intake' | 'devices' | 'appointments' | 'messages' | 'telehealth' | 'evv' | 'evaSessions' | 'staffTimeClock';
 export interface MobileConsent {
   consentKey: 'facial_biometric' | 'location' | 'eva_recording';
   title: string;
