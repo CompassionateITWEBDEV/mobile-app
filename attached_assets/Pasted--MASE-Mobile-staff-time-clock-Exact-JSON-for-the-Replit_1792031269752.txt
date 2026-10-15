@@ -1,0 +1,235 @@
+# MASE Mobile staff time clock
+
+Exact JSON for the Replit MASE Mobile app. Stub against these bodies.
+
+Base path: `/api/v1/mobile/time-clock`
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/mobile/time-clock/status` | Current shift and the next allowed events |
+| `POST` | `/api/v1/mobile/time-clock/events` | Clock event (`clock_in`, `clock_out`, `break_start`, `break_end`) |
+| `GET` | `/api/v1/mobile/time-clock/history` | Recent punches for this employee |
+
+```
+Authorization: Bearer <staff access token>
+Content-Type: application/json
+```
+
+Staff token only, from `POST /api/v1/mobile/auth/login` with `actorType: "staff"`. The token organization is the tenant. Do not send `organizationId`. Do not send another person's `employee_id` (403).
+
+`event_type` is one of:
+
+- `clock_in`
+- `clock_out`
+- `break_start`
+- `break_end`
+
+Allowed next event:
+
+| Current state | `allowed_event_types` |
+| --- | --- |
+| Not clocked in, or last event was `clock_out` | `["clock_in"]` |
+| Clocked in (`clock_in` or `break_end`) | `["break_start", "clock_out"]` |
+| On break (`break_start`) | `["break_end"]` |
+
+An event that is not in `allowed_event_types` returns **409**. Outside the clinic radius, `location_status` of `denied`, `unavailable`, or `timeout`, or a fix worse than 100 m returns **200** with `flagged: true` and `flag_reason`. Those cases are never an error. `0,0` and partial coordinates return **400**.
+
+## `GET /api/v1/mobile/time-clock/status`
+
+No body.
+
+```json
+{
+  "employee_id": "8d2c1c4a-1b2e-4f6a-9c0d-112233445566",
+  "status": "not_clocked_in",
+  "status_label": "Not Clocked In",
+  "helper_text": "Next step: clock in to start the shift.",
+  "allowed_event_types": ["clock_in"],
+  "latest_event": null,
+  "server_time": "2026-10-15T13:00:00.000Z"
+}
+```
+
+`status` is `not_clocked_in`, `clocked_in`, or `on_break`.
+
+When the employee already has a punch today, `latest_event` is:
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "event_type": "clock_in",
+  "event_timestamp": "2026-10-15T12:00:00.000Z",
+  "geofence_status": "outside_radius",
+  "verification_status": "flagged",
+  "review_status": "pending",
+  "clock_location": "Main clinic",
+  "flagged": true,
+  "flag_reason": "GPS is 2100m from Main clinic; allowed radius is 150m. The punch was recorded for supervisor review."
+}
+```
+
+`flagged` is `false` and `flag_reason` is `null` when the latest punch was inside the radius or has been approved.
+
+## `POST /api/v1/mobile/time-clock/events`
+
+Request. `accuracy_m` is meters. `location_status` is required on every punch and is exactly one of `ok`, `denied`, `unavailable`, or `timeout` (case-sensitive).
+
+`ok` requires numeric `latitude`, `longitude`, and `accuracy_m`. A punch without GPS sends all three as JSON `null` and sets `location_status` to why the fix is missing. Still call this endpoint.
+
+With a GPS fix:
+
+```json
+{
+  "event_type": "clock_in",
+  "latitude": 42.3314,
+  "longitude": -83.0458,
+  "accuracy_m": 12,
+  "location_status": "ok"
+}
+```
+
+Without GPS (`denied`, `unavailable`, or `timeout`):
+
+```json
+{
+  "event_type": "clock_in",
+  "latitude": null,
+  "longitude": null,
+  "accuracy_m": null,
+  "location_status": "denied"
+}
+```
+
+### 200 inside the geofence
+
+```json
+{
+  "success": true,
+  "flagged": false,
+  "flag_reason": null,
+  "event_type": "clock_in",
+  "allowed_event_types": ["break_start", "clock_out"],
+  "event": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "event_type": "clock_in",
+    "event_timestamp": "2026-10-15T12:00:00.000Z",
+    "latitude": 42.3314,
+    "longitude": -83.0458,
+    "accuracy_m": 12
+  }
+}
+```
+
+### 200 outside the geofence
+
+HTTP 200. `flagged` is `true`. `flag_reason` is a string. The punch is saved.
+
+```json
+{
+  "success": true,
+  "flagged": true,
+  "flag_reason": "GPS is 2100m from Main clinic; allowed radius is 150m. The punch was recorded for supervisor review.",
+  "event_type": "clock_in",
+  "allowed_event_types": ["break_start", "clock_out"],
+  "event": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "event_type": "clock_in",
+    "event_timestamp": "2026-10-15T12:00:00.000Z",
+    "latitude": 42.4,
+    "longitude": -83.1,
+    "accuracy_m": 10
+  }
+}
+```
+
+### 200 no GPS
+
+HTTP 200. Same shape. `flagged` is `true`. `flag_reason` is exactly the `location_status` value: `"denied"`, `"unavailable"`, or `"timeout"`. Coordinates on `event` are `null`.
+
+```json
+{
+  "success": true,
+  "flagged": true,
+  "flag_reason": "denied",
+  "event_type": "clock_in",
+  "allowed_event_types": ["break_start", "clock_out"],
+  "event": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "event_type": "clock_in",
+    "event_timestamp": "2026-10-15T12:00:00.000Z",
+    "latitude": null,
+    "longitude": null,
+    "accuracy_m": null
+  }
+}
+```
+
+`location_status` `"unavailable"` returns `"flag_reason": "unavailable"`. `location_status` `"timeout"` returns `"flag_reason": "timeout"`. A fix worse than 100 m, sent with `location_status` `"ok"` and numeric coordinates, is also 200 with `flagged: true`. That `flag_reason` is the accuracy sentence, not `"ok"`.
+
+### 409 illegal transition
+
+```json
+{
+  "error": "Clock Out is not allowed right now. Next allowed action: Clock In.",
+  "allowed_event_types": ["clock_in"]
+}
+```
+
+`allowed_event_types` is the list to enable. There is no `flagged` field on this response.
+
+### Other statuses
+
+| Status | Body | When |
+| --- | --- | --- |
+| 400 | `{ "error": "event_type is required" }` | `event_type` missing |
+| 400 | `{ "error": "Invalid time clock event type" }` | `event_type` is not one of the four values |
+| 400 | `{ "error": "location_status is required." }` | `location_status` missing |
+| 400 | `{ "error": "location_status must be ok, denied, unavailable, or timeout." }` | Any other `location_status` value |
+| 400 | `{ "error": "location_status ok requires numeric latitude, longitude, and accuracy_m." }` | `ok` with any of the three null |
+| 400 | `{ "error": "Coordinates 0,0 are not accepted." }` | Both coordinates are numeric `0` |
+| 400 | `{ "error": "latitude and longitude must both be numbers or both be null." }` | Only one of latitude or longitude is numeric |
+| 400 | `{ "error": "accuracy_m must be a number when coordinates are sent, and null when they are not." }` | Accuracy does not match the coordinates |
+| 400 | `{ "error": "A punch without GPS must send latitude, longitude, and accuracy_m as null." }` | `denied`, `unavailable`, or `timeout` with any numeric field |
+| 400 | `{ "error": "latitude, longitude, and accuracy_m must be numbers or null." }` | A field is not a number or null |
+| 400 | `{ "error": "accuracy_m must be zero or greater." }` | Negative `accuracy_m` with `ok` |
+| 400 | `{ "error": "latitude and longitude are out of range." }` | Coordinates outside latitude -90..90 or longitude -180..180 |
+| 401 | `{ "error": "Missing or invalid access token" }` | No staff access token |
+| 403 | `{ "error": "This endpoint is not available for your account type" }` | Patient token |
+| 403 | `{ "error": "No HR employee linked to this account" }` | Staff token with no employee row |
+| 403 | `{ "error": "You may only clock events for your own employee record." }` | `employee_id` for someone else |
+| 500 | `{ "error": "Unable to record time clock event." }` | Server failure. No sample punch. |
+
+## `GET /api/v1/mobile/time-clock/history?limit=30`
+
+`limit` defaults to 30 and is capped at 100. Newest first. This employee only.
+
+```json
+{
+  "events": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "event_type": "clock_in",
+      "event_timestamp": "2026-10-15T12:00:00.000Z",
+      "event_date": "2026-10-15",
+      "event_time": "12:00:00",
+      "clock_location": "Main clinic",
+      "latitude": 42.3314,
+      "longitude": -83.0458,
+      "accuracy_m": 12,
+      "geofence_status": "inside",
+      "geofence_distance_meters": 18,
+      "geofence_reason": null,
+      "verification_status": "recorded",
+      "review_status": null,
+      "matched_work_location_id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "attendance_source": "mobile_app",
+      "flagged": false,
+      "flag_reason": null
+    }
+  ]
+}
+```
+
+A flagged history row has `"flagged": true` and `"flag_reason"` set to the same string stored at clock time. For a punch without GPS that string is `denied`, `unavailable`, or `timeout`. After a supervisor approves it, `flagged` is `false` and `verification_status` is `"approved"`. A rejection has `verification_status` `"rejected"` and `flagged` `false`.
+
+Empty history is `{ "events": [] }`. A server failure is **500** `{ "error": "Unable to load time clock history.", "events": [] }`.
