@@ -41,7 +41,7 @@ function StaffTabs({ screenOptions }: { screenOptions: TabScreenOptions }) {
         <Tabs.Screen name="admin-tab" options={{ title: 'Admin', tabBarIcon: ({ color }) => <Feather name="shield" size={21} color={color} /> }} />
       </Tabs.Protected>
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color }) => <Feather name="user" size={21} color={color} /> }} />
-      <Tabs.Protected guard={featureEnabled('messages')}><Tabs.Screen name="messages" options={{ tabBarButton: () => null }} /></Tabs.Protected>
+      <Tabs.Protected guard={featureEnabled('messages')}><Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} /> }} /></Tabs.Protected>
     </Tabs>
   );
 }

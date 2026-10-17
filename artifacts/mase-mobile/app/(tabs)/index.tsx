@@ -69,9 +69,10 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
          {!live && intake ? (
            <FeatureCard icon="file-text" title="Admission intake" description={`${intake.completionPercentage}% complete · ${intake.dueLabel ?? 'Assigned by MASE'}`} tint="primary" onPress={() => router.push('/intake' as Href)} badge={intake.status === 'submitted' ? 'Review' : intake.status === 'not-started' ? 'Start' : 'Resume'} />
         ) : null}
-         {featureEnabled('intake') ? <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/bio-psycho-social')} badge="Draft" /> : null}
+         {featureEnabled('intake') ? <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/intake')} badge="Draft" /> : null}
          {!live ? <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} /> : null}
-         {live && featureEnabled('takehome') && featureEnabled('consents') ? <FeatureCard icon="package" title="Take-home dose" description="Verify a take-home dose with MASE." tint="coral" onPress={() => router.push('/take-home-dose' as Href)} /> : null}
+         {live && featureEnabled('takehome') ? <FeatureCard icon="package" title="Take-home dose" description="Verify a take-home dose with MASE." tint="coral" onPress={() => router.push('/take-home')} /> : null}
+         {live ? <FeatureCard icon="users" title="Group activities" description="Join your counselor’s activity with a nickname, in person or during telehealth." tint="primary" onPress={() => router.push('/group-activity' as Href)} /> : null}
          {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the MASE voice assistant. Not for emergencies." tint="navy" onPress={() => router.push('/eva' as Href)} /> : null}
          {appointment?.telehealthAvailable && featureEnabled('telehealth') ? <FeatureCard icon="video" title="Telehealth" description="Open your assigned MASE visit." tint="navy" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} /> : null}
       </View>

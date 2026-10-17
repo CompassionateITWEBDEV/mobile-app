@@ -18,6 +18,9 @@ export const config = {
   environment,
   hasValidEnvironment: requestedEnvironment === environment,
   telehealthAllowedHosts,
+  // Public EMR Supabase project settings only; never a service-role key.
+  activityRealtimeUrl: process.env.EXPO_PUBLIC_MASE_SUPABASE_URL?.trim() ?? '',
+  activityRealtimeAnonKey: process.env.EXPO_PUBLIC_MASE_SUPABASE_ANON_KEY?.trim() ?? '',
   appName: process.env.EXPO_PUBLIC_APP_NAME ?? 'MASE Mobile',
   // Missing URLs may only imply mock mode during local development. Live
   // environments fail closed instead of silently serving development data.

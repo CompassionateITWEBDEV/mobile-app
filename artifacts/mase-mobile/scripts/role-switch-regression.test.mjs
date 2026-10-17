@@ -24,7 +24,7 @@ test('role navigators remain stable and preserve product differences', () => {
   assert.match(patient, /name="messages"/);
   assert.match(patient, /Tabs\.Protected guard=\{false\}[\s\S]*name="field-visits-tab"/);
   assert.match(staff, /name="field-visits-tab" options=\{\{ title: 'Visits'/);
-  assert.match(staff, /name="messages" options=\{\{ tabBarButton: \(\) => null \}\}/);
+  assert.match(staff, /Tabs\.Protected guard=\{featureEnabled\('messages'\)\}><Tabs.Screen name="messages" options=\{\{ title: 'Messages'/);
   assert.match(tabs, /const MemoPatientTabs = memo\(PatientTabs\)/);
   assert.match(tabs, /const MemoStaffTabs = memo\(StaffTabs\)/);
   assert.match(tabs, /return role === 'staff' \?/);
@@ -35,7 +35,9 @@ test('route access is protected by actor and environment', () => {
   assert.match(root, /Stack\.Protected guard=\{hasSession\}/);
   assert.match(root, /Stack\.Protected guard=\{role === 'patient'\}[\s\S]*name="check-in"/);
   assert.match(root, /Stack\.Protected guard=\{hasSession && role === 'staff' && featureEnabled\('evv'\)\}[\s\S]*name="field-visits"/);
-  assert.match(root, /Stack\.Protected guard=\{hasSession && config\.isMockMode\}[\s\S]*name="take-home"/);
+  assert.match(root, /Stack\.Protected guard=\{featureEnabled\('takehome'\)\}><Stack.Screen name="take-home"/);
+  assert.match(root, /Stack\.Protected guard=\{featureEnabled\('intake'\)\}><Stack.Screen name="intake"/);
+  assert.doesNotMatch(root, /guard=\{hasSession && config\.isMockMode\}/);
   assert.match(root, /Stack\.Protected guard=\{!hasSession\}[\s\S]*name="sign-in"/);
   assert.doesNotMatch(root, /Stack\.Screen name="sign-in"[^]*hasSession/);
 });

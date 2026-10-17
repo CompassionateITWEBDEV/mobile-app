@@ -1,5 +1,7 @@
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
+import { config } from '@/config/env';
+import LiveIntakeScreen from './bio-psycho-social';
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +14,12 @@ import type { IntakeAnswerMap, IntakeAnswerValue, IntakeItem, IntakeValidationIs
 type Step = { kind: 'section'; index: number } | { kind: 'review' } | { kind: 'submitted' };
 
 export default function IntakeScreen() {
+  const { hasSession, role, featureEnabled } = useApp();
+  if (!hasSession || role !== 'patient' || !featureEnabled('intake')) return <Redirect href="/" />;
+  return config.isMockMode ? <MockIntakeScreen /> : <LiveIntakeScreen />;
+}
+
+function MockIntakeScreen() {
   const { role, intake, saveIntakeDraft, submitIntake } = useApp();
   const router = useRouter();
   const colors = useColors();

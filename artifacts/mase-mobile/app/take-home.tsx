@@ -1,7 +1,9 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
+import { config } from '@/config/env';
+import LiveTakeHomeScreen from './take-home-dose';
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ActionButton, NoticeCard, ScreenHeader, ScreenShell } from '@/components/mase-ui';
@@ -11,6 +13,12 @@ import { useApp } from '@/store/AppContext';
 type Step = 'intro' | 'scan' | 'identity' | 'complete';
 
 export default function TakeHomeScreen() {
+  const { hasSession, role, featureEnabled } = useApp();
+  if (!hasSession || role !== 'patient' || !featureEnabled('takehome')) return <Redirect href="/" />;
+  return config.isMockMode ? <MockTakeHomeScreen /> : <LiveTakeHomeScreen />;
+}
+
+function MockTakeHomeScreen() {
   const colors = useColors();
   const router = useRouter();
   const { takeHomeEvent, validateTakeHome, completeIdentityCheck } = useApp();

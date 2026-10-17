@@ -37,7 +37,7 @@ export default function TelehealthScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ appointmentId?: string }>();
   const [loading, setLoading] = useState(false);
-  const { appointment } = useApp();
+  const { appointment, role } = useApp();
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
@@ -70,6 +70,7 @@ export default function TelehealthScreen() {
   };
   return (
     <ScreenShell contentStyle={styles.content}>
+      {!config.isMockMode && role === 'patient' ? <ActionButton label="Join group activity" icon="users" variant="outline" onPress={() => router.push('/group-activity')} /> : null}
       <ScreenHeader eyebrow="Existing MASE service" title="Telehealth" subtitle="Join your authorized MASE session without storing reusable credentials." action={<Text onPress={() => router.back()} style={[styles.close, { color: colors.primary }]}>Close</Text>} />
       <View style={[styles.hero, { backgroundColor: colors.navy }]}><View style={[styles.heroIcon, { backgroundColor: colors.primary }]}><Feather name="video" size={28} color={colors.primaryForeground} /></View><Text style={[styles.heroTitle, { color: colors.card }]}>Your visit is waiting</Text><Text style={[styles.heroBody, { color: colors.accent }]}>MASE Mobile will securely launch the existing telehealth workflow. It does not create a second video platform.</Text></View>
       <NoticeCard icon="lock" title="Secure session handoff" body="MASE checks your access and whether this appointment can be joined before returning a patient-safe session link." />

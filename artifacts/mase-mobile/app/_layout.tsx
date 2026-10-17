@@ -73,6 +73,9 @@ function RootLayoutNav() {
         <Stack.Protected guard={role === 'patient'}>
           <Stack.Protected guard={featureEnabled('checkIn')}><Stack.Screen name="check-in" options={{ presentation: 'modal' }} /></Stack.Protected>
           <Stack.Protected guard={featureEnabled('intake')}><Stack.Screen name="bio-psycho-social" options={{ presentation: 'modal' }} /></Stack.Protected>
+          <Stack.Protected guard={featureEnabled('intake')}><Stack.Screen name="intake" options={{ presentation: 'modal' }} /></Stack.Protected>
+          <Stack.Protected guard={featureEnabled('takehome')}><Stack.Screen name="take-home" options={{ presentation: 'modal' }} /></Stack.Protected>
+          <Stack.Protected guard={!config.isMockMode}><Stack.Screen name="group-activity" /></Stack.Protected>
         </Stack.Protected>
         <Stack.Protected guard={featureEnabled('telehealth')}><Stack.Screen name="telehealth" options={{ presentation: 'modal' }} /></Stack.Protected>
         <Stack.Protected guard={!config.isMockMode}>
@@ -91,10 +94,6 @@ function RootLayoutNav() {
       </Stack.Protected>
       <Stack.Protected guard={hasSession && !config.isMockMode && role === 'staff' && featureEnabled('staffTimeClock')}>
         <Stack.Screen name="time-clock" />
-      </Stack.Protected>
-      <Stack.Protected guard={hasSession && config.isMockMode}>
-        <Stack.Screen name="take-home" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="intake" options={{ presentation: 'modal' }} />
       </Stack.Protected>
       <Stack.Protected guard={hasSession && role === 'staff' && featureEnabled('devices')}>
         <Stack.Screen name="devices" />
