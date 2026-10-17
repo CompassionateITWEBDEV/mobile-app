@@ -2,7 +2,7 @@ import { config } from '@/config/env';
 import { bindSession } from './careApi';
 import { maseApi, MASEApiError } from './maseApi';
 import { record } from './careContract';
-import { nickname, parseActivity, parseActivityHome, parseBadges, parseJoinInput, participantAction } from './groupActivityContract';
+import { nickname, parseActivity, parseActivityHome, parseApprovedBadges, parseJoinInput, participantAction } from './groupActivityContract';
 import type { SessionBinding } from '@/types/care';
 import type { ActivityHome, ParticipantAction, PublicActivitySnapshot } from '@/types/groupActivities';
 
@@ -11,11 +11,16 @@ export async function bindActivitySession(): Promise<SessionBinding> {
   if (config.isMockMode) throw Error('Group activities require a live EMR session.');
   const binding = await bindSession();
   if (binding.actorType !== 'patient') throw Error('Group activities are for patients only.');
+  // Compatibility check only, NOT JWT validation or authorization. The EMR
+  // validates Supabase Auth; MASE's two-part mobile HMAC token is not that JWT.
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(binding.token)) {
+    throw new MASEApiError('A Supabase patient access token is required for group activities.', 'contract-unsupported');
+  }
   return binding;
 }
 export async function assertActivitySession(binding: SessionBinding) {
   const current = await bindActivitySession();
-  if (binding.actorType !== 'patient' || current.actorId !== binding.actorId || current.organizationId !== binding.organizationId || current.token !== binding.token) throw Error('Patient session changed.');
+  if (binding.actorType !== 'patient' || current.actorId !== binding.actorId || current.organizationId !== binding.organizationId || current.token !== binding.token) throw new MASEApiError('Patient session changed.', 'unauthenticated', 403);
 }
 async function request(binding: SessionBinding, path: string, body?: unknown) {
   await assertActivitySession(binding);
@@ -33,27 +38,37 @@ const pathFor = (activityId: string) => {
 };
 export function activityError(error: unknown): string {
   if (error instanceof MASEApiError) {
-    if (error.status === 401 || error.status === 403) return 'MASE has not authorized this patient session for group activities. Check your group roster and whether EMR supports mobile patient authentication. Contact your clinic; nothing was confirmed.';
+    if (error.code === 'contract-unsupported') return 'Group activities require a Supabase patient access token. This mobile sign-in has not provided a compatible token. An EMR-supported token exchange or sign-in update is needed; cookies are not used.';
+    if (error.status === 401) return 'Your patient access token is invalid, expired, or not linked to an active portal account. Sign in again; no join or move was automatically retried.';
+    if (error.status === 403) return 'MASE has not authorized this patient for that activity. Check your portal account, organization and group roster with your clinic. Counselor controls are not available here.';
     if (error.status === 409) return 'MASE could not accept that join or move. The nickname may already be in use or the activity may have changed. Refresh and choose again; it was not automatically retried.';
     if (error.status === 404) return 'That group activity is not available. Check the counselor’s code or session link.';
     if (error.status === 400) return 'MASE did not accept that response. Check your nickname or move and leave out personal information.';
+    if (error.status === 503) return 'Group activities are temporarily unavailable. The EMR may still need its group-activity migration. No join or move was automatically retried.';
     return 'MASE could not confirm the request. Refresh before trying again; no move was automatically replayed.';
   }
   // Only local validation messages; never expose arbitrary server bodies/PHI.
   return 'The activity could not be loaded or the response was not safe to display. Refresh or ask your counselor for help.';
 }
+export function isRetryableActivityReadError(error: unknown): boolean {
+  return error instanceof MASEApiError && (error.code === 'network' || error.code === 'timeout' || (error.status !== undefined && error.status >= 500));
+}
+export function isActivityAuthorizationError(error: unknown): boolean {
+  return error instanceof MASEApiError && (error.status === 401 || error.status === 403);
+}
 export async function loadActivityHome(binding: SessionBinding): Promise<{ home: ActivityHome; badgeError: string | null }> {
   const home = parseActivityHome(await request(binding, ROOT));
   let badgeError: string | null = null;
-  // Request only the authenticated patient's badges. Current EMR handler is staff-only;
-  // patient home supplies its own authoritative awarded-badge feed independently.
+  // Identity comes only from the bearer. Never call the counselor chart endpoint
+  // or send a patient selector. This feed contains counselor-approved awards only.
   try {
-    const badges = parseBadges(record(await request(binding, `/api/patients/${encodeURIComponent(binding.actorId)}/activity-badges`)).badges);
-    // Portal home includes up to 12; chart endpoint only 6. Preserve both, deduplicated.
-    home.badges = [...new Map([...home.badges, ...badges].map((b) => [b.id, b])).values()];
-  } catch {
+    const awards = parseApprovedBadges(await request(binding, `${ROOT}/badges`));
+    home.badges = awards.badges;
+    home.activityPoints = awards.activityPoints;
+  } catch (error) {
     await assertActivitySession(binding);
-    badgeError = 'The chart badge endpoint is unavailable for this patient session. Any badges shown are confirmed awards from your patient activity feed, not new or pending awards.';
+    if (isActivityAuthorizationError(error)) throw error;
+    badgeError = 'The approved-badges feed could not be refreshed. Any badges shown are confirmed awards from your patient activity feed, not new or pending awards.';
   }
   return { home, badgeError };
 }

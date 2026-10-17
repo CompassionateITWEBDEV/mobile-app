@@ -1,5 +1,5 @@
 import { date, flag, record, rows, text } from './careContract';
-import { ACTIVITY_TITLES, type ActivityBadge, type ActivityHome, type ActivityState, type ActivityStatus, type ActivityType, type ParticipantAction, type PublicActivitySnapshot } from '@/types/groupActivities';
+import { ACTIVITY_TITLES, type ActivityBadge, type ApprovedActivityBadge, type ActivityHome, type ActivityState, type ActivityStatus, type ActivityType, type ParticipantAction, type PublicActivitySnapshot } from '@/types/groupActivities';
 
 const PHI_TEXT = /(\b\d{3}-\d{2}-\d{4}\b)|(\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)|([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})|(\b\d{4}-\d{2}-\d{2}\b)/i;
 const FORBIDDEN_KEY = /^(patient_?id|patientid|first_?name|lastname|last_?name|full_?name|dob|date_?of_?birth|ssn|social_?security|mrn|email|phone|address|diagnosis|rank|place|leaderboard|individual_?scores?|attendees|organization_?id|actor_?id)$/i;
@@ -90,6 +90,16 @@ export function parseActivityHome(value: unknown): ActivityHome {
     const a = record(v); const activityType = type(a.activityType);
     return { activityId: id(a.activityId), activityType, title: ACTIVITY_TITLES[activityType], status: status(a.status), joinCode: id(a.joinCode), mode: mode(a.mode) };
   }) };
+}
+export function parseApprovedBadges(value: unknown): { badges: ApprovedActivityBadge[]; activityPoints: number } {
+  const r = record(value);
+  return {
+    activityPoints: integer(r.activityPoints),
+    badges: list(r.badges).map((v) => {
+      const b = record(v);
+      return { ...parseBadges([b])[0], key: id(b.key), points: integer(b.points), awardedAt: date(b.awardedAt) };
+    }),
+  };
 }
 // Accept only the EMR session link; never fetch a pasted URL or trust its host.
 export function parseJoinInput(value: string): { joinCode: string } | { activityId: string } {

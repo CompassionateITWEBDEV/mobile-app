@@ -26,3 +26,9 @@ The sandbox connection helper can return no GitHub connection even while the int
 **Why:** Treating the empty sandbox result as expired authorization would ask the user to reconnect an integration that already works.
 
 **How to apply:** Read the installed integration's current setup instructions and try its documented authenticated SDK proxy without reading tokens before requesting reauthorization.
+
+Do not treat a MASE mobile bearer as a Supabase Auth access token.
+
+**Why:** Upstream mobile login has issued a custom two-part HMAC token, while new patient-game bearer support validates Supabase Auth via `auth.getUser`. Both being called "Bearer" did not make their issuers compatible.
+
+**How to apply:** Verify the actual upstream login issuer and the target validator together. Require an approved token source/exchange before using direct Supabase services; never mint a replacement or silently introduce a second login.

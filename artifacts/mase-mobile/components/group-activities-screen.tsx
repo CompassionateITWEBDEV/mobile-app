@@ -105,7 +105,7 @@ export default function GroupActivitiesScreen({ initialInput }: { initialInput?:
       ))}
 
       <Text style={[st.heading, { color: c.foreground }]}>Your badges · {g.home?.activityPoints ?? 0} points</Text>
-      {g.badgeError ? <NoticeCard icon="alert-circle" tone="warning" title="Chart badges unavailable" body={g.badgeError} /> : null}
+      {g.badgeError ? <NoticeCard icon="alert-circle" tone="warning" title="Approved badges could not refresh" body={g.badgeError} /> : null}
       {badges.length === 0 && !g.badgeError ? <Text style={[st.meta, { color: c.mutedForeground }]}>Badges your counselor awards will show up here.</Text> : null}
       {badges.map((b) => (
         <View key={b.id} style={[st.badge, { backgroundColor: c.card, borderColor: c.border }]}>

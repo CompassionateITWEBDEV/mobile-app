@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { subscribeToSession } from '@/services/session';
-import { activityError, bindActivitySession, getActivity, joinActivity, loadActivityHome, sendActivityAction } from '@/services/groupActivityApi';
+import { activityError, bindActivitySession, getActivity, isActivityAuthorizationError, isRetryableActivityReadError, joinActivity, loadActivityHome, sendActivityAction } from '@/services/groupActivityApi';
 import { applyBroadcast, nickname, parseJoinInput, participantAction } from '@/services/groupActivityContract';
 import { subscribeActivityBroadcast } from '@/services/groupActivityRealtime';
 import type { SessionBinding } from '@/types/care';
@@ -29,6 +29,16 @@ export function useGroupActivities() {
     broadcastStop.current?.(); broadcastStop.current = null;
     setRealtimeStatus('Live broadcast paused · polling active');
   }, []);
+  const readFailed = useCallback((err: unknown, seq: number) => {
+    if (!valid(seq)) return;
+    setError(activityError(err));
+    if (isRetryableActivityReadError(err)) {
+      setRealtimeStatus('Activity refresh unavailable · retrying every 2 seconds');
+    } else {
+      stop(); current.current = null; setActivity(null); setHome(null);
+      setRealtimeStatus('Access interrupted · refresh to reconnect');
+    }
+  }, [stop]);
   const commit = useCallback((next: PublicActivitySnapshot) => {
     if (!current.current || current.current.activityId !== next.activityId || next.rev > current.current.rev ||
         (next.rev === current.current.rev && Date.parse(next.updatedAt) >= Date.parse(current.current.updatedAt))) {
@@ -39,20 +49,18 @@ export function useGroupActivities() {
   const listen = useCallback((next: PublicActivitySnapshot, owner: SessionBinding) => {
     stop();
     const seq = generation.current;
-    broadcastStop.current = subscribeActivityBroadcast(next.activityId, (payload) => {
+    broadcastStop.current = subscribeActivityBroadcast(next.activityId, owner.token, (payload) => {
       if (!valid(seq) || !current.current || reading.current || mutating.current) return;
       try { if (applyBroadcast(current.current, payload) === current.current) return; }
       catch { setRealtimeStatus('Unsafe live update ignored · polling active'); return; }
-      // Public broadcast is a wake-up signal, not authority to alter scores.
+      // Private broadcast is a wake-up signal, not authority to alter scores.
       // Confirm through the authenticated API before rendering the newer state.
       reading.current = true;
       void getActivity(owner, next.activityId).then((confirmed) => {
         if (valid(seq) && current.current?.activityId === next.activityId) commit(confirmed);
-      }).catch(() => {
-        if (valid(seq)) setRealtimeStatus('Broadcast could not be confirmed · polling active');
-      }).finally(() => { if (generation.current === seq) reading.current = false; });
+      }).catch((err) => readFailed(err, seq)).finally(() => { if (generation.current === seq) reading.current = false; });
     }, (status) => { if (valid(seq)) setRealtimeStatus(status); });
-  }, [commit, stop]);
+  }, [commit, readFailed, stop]);
   const refresh = useCallback(async () => {
     if (!live.current || mutating.current || reading.current) return;
     const seq = generation.current;
@@ -85,7 +93,8 @@ export function useGroupActivities() {
       binding.current = owner; commit(next); listen(next, owner);
       return true;
     } catch (err) {
-      if (valid(seq)) setError(activityError(err));
+      if (isActivityAuthorizationError(err)) readFailed(err, seq);
+      else if (valid(seq)) setError(activityError(err));
       return false;
     } finally {
       mutating.current = false;
@@ -94,7 +103,7 @@ export function useGroupActivities() {
         if (!valid(seq)) void refresh();
       }
     }
-  }, [commit, listen, refresh, stop]);
+  }, [commit, listen, readFailed, refresh, stop]);
   const join = useCallback(async (input: string, name: string) => {
     try { nickname(name); parseJoinInput(input); }
     catch (err) { if (live.current) setError(err instanceof Error ? err.message : 'Check the code and nickname.'); return false; }
@@ -128,20 +137,29 @@ export function useGroupActivities() {
       if (!live.current || !selected || !owner || reading.current || mutating.current) return;
       reading.current = true;
       void getActivity(owner, selected.activityId).then((next) => {
-        if (valid(seq) && current.current?.activityId === next.activityId) { commit(next); setError(null); }
-      }).catch((err) => {
-        if (valid(seq)) {
-          stop(); current.current = null; setActivity(null); setHome(null);
-          setError(activityError(err)); setRealtimeStatus('Connection interrupted · refresh to reconnect');
+        if (valid(seq) && current.current?.activityId === next.activityId) {
+          commit(next); setError(null);
+          if (!broadcastStop.current) listen(next, owner);
         }
-      }).finally(() => { if (generation.current === seq) reading.current = false; });
+      }).catch((err) => readFailed(err, seq)).finally(() => { if (generation.current === seq) reading.current = false; });
     }, 2000);
-    const session = subscribeToSession((signedIn) => { if (!signedIn) { live.current = false; selectedId.current = null; clear(); } });
+    const session = subscribeToSession((signedIn) => {
+      const previous = binding.current, previousId = selectedId.current;
+      live.current = signedIn && AppState.currentState === 'active';
+      selectedId.current = null; clear();
+      if (!live.current) return;
+      const seq = generation.current;
+      void bindActivitySession().then((owner) => {
+        if (!valid(seq)) return;
+        if (previous?.actorId === owner.actorId && previous.organizationId === owner.organizationId) selectedId.current = previousId;
+        void refresh();
+      }).catch(() => { if (valid(seq)) void refresh(); });
+    });
     const state = AppState.addEventListener('change', (next) => {
       if (next === 'background') { live.current = false; clear(); }
       else if (next === 'active' && !live.current) { live.current = true; clear(); void refresh(); }
     });
     return () => { live.current = false; selectedId.current = null; clear(); clearInterval(poll); session(); state.remove(); };
-  }, [commit, refresh, stop]));
+  }, [commit, listen, readFailed, refresh, stop]));
   return { home, activity, loading, busy, error, badgeError, realtimeStatus, refresh, join, resume, send, leave };
 }

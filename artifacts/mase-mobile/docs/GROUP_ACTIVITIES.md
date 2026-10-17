@@ -25,34 +25,49 @@ badge awards, host controls, or time-clock changes.
 - `POST /api/patient-portal/group-activities/join` with `{joinCode,nickname}`
 - `GET /api/patient-portal/group-activities/<id>`
 - `POST /api/patient-portal/group-activities/<id>` with `{action}`
-- `GET /api/patients/<authenticated-patient-id>/activity-badges` only
+- `GET /api/patient-portal/group-activities/badges` (no patient selector)
 
-The mobile bearer is scoped to the existing signed-in patient. No patient,
+The **Supabase patient access token** is scoped to the existing signed-in patient. No patient,
 organization or role selectors in game bodies. Only the six participant action
 types from EMR are sent; the returned nickname is used, never the profile name.
 No POST replay/offline queue or optimistic scoring. Counselor-start/review/close,
 clue selection, points, team management and badge awards stay on the web.
 
-### Current upstream access blockers — do not bypass
+### Draft EMR contract and remaining prerequisites — do not bypass
 
-Source inspected in CompassionateITWEBDEV/MASE-Behavioral-Health-EMR-dev:
+Contract inspected at [EMR PR #686](https://github.com/CompassionateITWEBDEV/MASE-Behavioral-Health-EMR-dev/pull/686),
+head `e9341dbcaa8755a8556ebc2e624bab5504fa74fc`. The PR is draft and unmerged
+as of inspection; no claim is made that its routes are deployed.
 
-- `lib/group-activities/server.ts` delegates patient auth to
-  `getPatientIdFromRequest`. `lib/auth/patient-portal-auth.ts` accepts the signed
-  patient-portal cookie with identity/MFA checks, **not the mobile bearer JWT**.
-  Native mobile login alone therefore cannot authorize these routes today.
-- `chartBadgesForPatient` calls `requireStaffHost`, making the named chart badge
-  endpoint staff-only today. The patient activity-home response independently
-  includes authoritative, already-awarded badges and activity points.
+- The game routes validate the bearer through Supabase Auth and match its email
+  to an active portal account. The EMR owns organization, roster and account checks.
+  Invalid/expired/unlinked tokens return 401; unauthorized patient/org/roster
+  or staff-only actions return 403. No cookie fallback is used by this app.
+- **Token-source mismatch:** at this same PR head,
+  `app/api/v1/mobile/auth/login/route.ts` still calls `signMobileAccessToken`
+  from `lib/auth/mobile-jwt.ts`. That creates a custom two-part HMAC token,
+  not a Supabase Auth JWT. This companion uses that mobile login. The new game
+  bearer validator instead calls `auth.getUser`. Therefore merging this PR alone
+  does not establish a compatible mobile patient session.
+- A supported EMR token exchange or approved sign-in update is still required
+  to obtain the actual Supabase patient access token. The app does not retain
+  passwords, create Supabase users, mint tokens, or silently introduce another
+  sign-in. It rejects the known incompatible token format with a clear feature
+  error before sending game requests. A three-part token format is only a
+  compatibility check, never proof of identity; EMR validation remains mandatory.
+- The new patient-only `/badges` feed returns approved awards with
+  `id`, `key`, `label`, `sub`, `points`, `accent`, `awardedAt`, plus
+  `activityPoints`. These awards replace the shorter home feed and its total.
+  No chart badge or award endpoint is called. If a non-auth badge read fails,
+  the separately confirmed home awards remain visible with a refresh warning;
+  badge 401/403 fails closed.
 
-The owner must make these routes accept properly scoped mobile patient
-authentication (preserving roster, organization, active-account and MFA rules),
-and permit self-only badge reads or confirm the patient-home badge feed as the
-mobile contract. No such backend changes were made here.
+No EMR routes, login contracts, database migrations or deployments were changed.
 
 The mobile transport deliberately omits ambient browser cookies: an unrelated
-portal session must never select another patient. A portal-specific 401/403 is
-an explicit feature error, not a reason to erase or refresh the mobile session.
+portal session must never select another patient. A game-specific 401/403 is
+an explicit feature error that clears the game view and subscription, not a reason
+to erase or implicitly refresh the entire mobile session or replay a mutation.
 Do not forward cookies, mint portal sessions, use service-role keys, or build an
 unauthenticated companion proxy. Do not mark these routes live-verified until
 the owner supplies an authorized synthetic SRC-TEST patient session.
@@ -62,17 +77,34 @@ the owner supplies an authorized synthetic SRC-TEST patient session.
 Mirrors `lib/group-activities/realtime.ts` and the channel lifecycle of
 `components/group-activities/use-live-activity.ts`:
 
-- Supabase channel `group-activity:<activityId>`, broadcast event `snapshot`.
+- **Private** Supabase channel `group-activity:<activityId>`, event `snapshot`.
+- Call `supabase.realtime.setAuth(patientAccessToken)` before creating/subscribing
+  with `{ config: { private: true } }`. Never join anonymously or downgrade
+  to a public channel. Never use `postgres_changes`.
 - Use the **same EMR Supabase project**, via build-time public settings
-  `EXPO_PUBLIC_MASE_SUPABASE_URL` and `EXPO_PUBLIC_MASE_SUPABASE_ANON_KEY`.
-  Never use a service-role key. No new Supabase backend/project is created.
+  `EXPO_PUBLIC_MASE_SUPABASE_URL` and
+  `EXPO_PUBLIC_MASE_SUPABASE_PUBLISHABLE_KEY`. Standard
+  `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+  are also accepted; legacy `EXPO_PUBLIC_MASE_SUPABASE_ANON_KEY` /
+  `EXPO_PUBLIC_SUPABASE_ANON_KEY` remain supported.
+  Use the EMR's existing public settings, never a service-role key or a different
+  project. These settings were not present in this workspace at inspection.
 - Subscribe only after authenticated activity access. Validate nickname-only
-  state, activity ID, status/revision and timestamp. Treat public broadcasts as
+  state, activity ID, status/revision and timestamp. Treat private broadcasts as
   update hints and fetch authenticated state before rendering changed scores.
-- Mirror the EMR's two-second GET polling for reconciliation. Missing broadcast
-  settings and connection failures are visibly reported; no fake connection.
+- Poll authenticated activity GET every two seconds while focused/active, even
+  when private realtime connects. Transient network/timeouts/server failures
+  retain the last validated snapshot with an error and retry GET, never POST.
+- The private-realtime migration is not yet applied. Missing settings or rejected
+  private subscriptions visibly leave polling active. Retry private subscription
+  every 30 seconds, authenticating first, and show connected only after
+  `SUBSCRIBED`. Polling remains the fallback after migration; no migration is
+  applied by this app.
 - Remove subscriptions on leave, background, blur and logout. Clear sensitive
   view data and invalidate late replies; background resume uses GET, not POST.
+- Token changes immediately close the old channel and invalidate old replies.
+  Resume the activity via GET only after verifying the same patient/org; another
+  patient does not inherit the selection or subscription.
 - No raw payload logging, analytics, persistent game storage or profile names.
   Only whitelisted participant fields render. Identifier/PHI patterns and
   private/host fields fail closed. Text checks cannot determine whether a user
@@ -103,12 +135,18 @@ badges or payroll/clinical completion. Only EMR-confirmed counselor awards displ
 3. Confirm staff Messages appears/disappears with the messages flag. Confirm
    `/intake` and `/take-home` open their live workflows with their flags true,
    and flags false/direct links/signed-out/staff paths are denied.
-4. After EMR auth support is available, join each game from Patient Home or
+4. After the EMR routes are deployed and a supported Supabase patient token is
+   available, join each game from Patient Home or
    Telehealth by code and session link; use a nickname unrelated to identity.
    Verify lobby/live/review/closed transitions and each allowed move.
-5. Make counselor changes on the web; confirm broadcast/poll reconciliation.
+5. Before the private migration, confirm counselor changes arrive through
+   two-second GET polling despite subscription denial. After owner-approved
+   migration/configuration, confirm private `snapshot` broadcasts wake an
+   authenticated GET and polling still reconciles. There must be no public or
+   anonymous subscription.
    Test disconnect/background/resume/logout and rejected/failed moves without
-   success fabrication or duplicate POSTs.
+   success fabrication or duplicate POSTs. Check 401/403, a temporary GET timeout,
+   patient token rotation and switching patient accounts.
 6. Verify badges remain absent until counselor approval, then refresh the
    activity list to see confirmed awards. No mobile award action should exist.
 

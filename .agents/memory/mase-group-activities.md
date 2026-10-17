@@ -19,3 +19,12 @@ Test live group activities only with mock patients in the SRC-TEST EMR org.
 
 **How to apply:** Require verified test-tenant access before live interactions;
 do not use real patient accounts or another organization to unblock testing.
+
+Use the existing EMR Supabase project for group realtime. Do not create another
+project or relax private-channel authentication to bypass a missing migration.
+
+**Why:** The user specified the existing project and private, patient-authenticated
+broadcasts, with polling until the owner applies the required migration.
+
+**How to apply:** Keep authenticated polling available when private realtime
+cannot connect; leave migration approval and application to the EMR owner.

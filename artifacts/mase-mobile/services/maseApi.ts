@@ -514,13 +514,14 @@ export class HttpMASEApi implements MASEApi {
     const root = '/api/patient-portal/group-activities';
     const valid = (path === root && method === 'GET') ||
       (path === `${root}/join` && method === 'POST') ||
-      (new RegExp(`^${root}/[A-Za-z0-9_-]{1,80}$`).test(path) && ['GET', 'POST'].includes(method)) ||
-      (/^\/api\/patients\/[A-Za-z0-9_-]{1,80}\/activity-badges$/.test(path) && method === 'GET');
+      (path === `${root}/badges` && method === 'GET') ||
+      (new RegExp(`^${root}/[A-Za-z0-9_-]{1,80}$`).test(path) &&
+        !['join', 'badges'].includes(path.slice(root.length + 1)) && ['GET', 'POST'].includes(method));
     if (!valid) return Promise.reject(new MASEApiError('Invalid group activity route.', 'invalid-response'));
     // Never let an unrelated browser portal cookie select a different patient.
-    // Upstream must authorize this bearer. Cookie-only handlers fail explicitly.
-    // No automatic replay, auth refresh, or logout on a portal-specific 401.
-    return this.request(path, { ...init, credentials: 'omit' }, false, expectedAccessToken);
+    // The patient Supabase bearer is the only identity for these portal routes.
+    // Never replay mutations, refresh auth implicitly, or erase the mobile session.
+    return this.request(path, { ...init, credentials: 'omit', cache: 'no-store' }, false, expectedAccessToken);
   };
   requestMobileFeature = (path: string, init?: RequestInit, expectedAccessToken?: string): Promise<unknown> => {
     if (!path.startsWith('/api/v1/mobile/') || path.includes('..')) {

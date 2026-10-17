@@ -27,7 +27,8 @@ export interface ActivityListing {
   activityId: string; activityType: ActivityType; title: string; status: ActivityStatus; joinCode: string; mode: 'telehealth' | 'in_person';
 }
 export interface ActivityBadge { id: string; label: string; sub: string; accent: string }
-export interface ActivityHome { activities: ActivityListing[]; badges: ActivityBadge[]; activityPoints: number }
+export interface ApprovedActivityBadge extends ActivityBadge { key: string; points: number; awardedAt: string }
+export interface ActivityHome { activities: ActivityListing[]; badges: (ActivityBadge | ApprovedActivityBadge)[]; activityPoints: number }
 export const ACTIVITY_TITLES: Record<ActivityType, string> = {
   jeopardy: 'Recovery Jeopardy', card_battle: 'Coping Skills Card Battle', values_auction: 'Values Auction',
   two_truths: 'Two Truths and a Goal', streak_board: 'Group Streak Board',
