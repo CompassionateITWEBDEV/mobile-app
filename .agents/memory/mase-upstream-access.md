@@ -29,6 +29,6 @@ The sandbox connection helper can return no GitHub connection even while the int
 
 Do not treat a MASE mobile bearer as a Supabase Auth access token.
 
-**Why:** Upstream mobile login has issued a custom two-part HMAC token, while new patient-game bearer support validates Supabase Auth via `auth.getUser`. Both being called "Bearer" did not make their issuers compatible.
+**Why:** Mobile login issues a custom two-part HMAC token, not a Supabase JWT. EMR now accepts that token on game and patient badge routes, but Supabase realtime still cannot.
 
-**How to apply:** Verify the actual upstream login issuer and the target validator together. Require an approved token source/exchange before using direct Supabase services; never mint a replacement or silently introduce a second login.
+**How to apply:** Verify the actual upstream login issuer and the target validator together. Use mobile bearer GET polling for games and badges. Never mint a replacement or silently introduce a second login for direct Supabase services.

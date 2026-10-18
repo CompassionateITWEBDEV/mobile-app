@@ -30,7 +30,7 @@ export default function GroupActivitiesScreen({ initialInput }: { initialInput?:
           </View>
           <View style={{ flex: 1, alignItems: 'flex-end', gap: 6 }}>
             <StatusPill label={STATUS_LABEL[a.status]} tone={a.status === 'in_progress' ? 'success' : a.status === 'closed' ? 'danger' : 'warning'} />
-            <Text style={[st.meta, { color: c.mutedForeground }]}>{a.mode === 'telehealth' ? 'Telehealth' : 'In person'} · {g.realtimeStatus}</Text>
+            <Text style={[st.meta, { color: c.mutedForeground }]}>{a.mode === 'telehealth' ? 'Telehealth' : 'In person'} · {g.pollingStatus}</Text>
           </View>
         </View>
         {a.mode === 'telehealth' ? <NoticeCard icon="video" title="Video stays in your telehealth visit" body="This screen is only the activity. Keep your visit open for audio and video." /> : null}

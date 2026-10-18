@@ -21,8 +21,8 @@ const care = load('services/careContract.ts');
 const types = load('types/groupActivities.ts');
 const contract = load('services/groupActivityContract.ts', { './careContract': care, '@/types/groupActivities': types });
 const kinds = Object.keys(types.ACTIVITY_TITLES);
-// Structurally JWT-shaped but NOT a signed credential. Never sent to a live API.
-const binding = { actorId: 'synthetic-patient', organizationId: 'SRC-TEST-synthetic', actorType: 'patient', token: 'syntheticHeader.syntheticPayload.syntheticSignature' };
+// Structurally mobile-token-shaped but NOT signed. Never sent to a live API.
+const binding = { actorId: 'synthetic-patient', organizationId: 'SRC-TEST-synthetic', actorType: 'patient', token: 'syntheticPayload.syntheticSignature' };
 const states = {
   jeopardy: { kind: 'jeopardy', nicknames: ['River'], categories: [{ id: 'c', title: 'Coping', tone: 'amber', clues: [{ id: 'q', value: 100, prompt: 'Name a coping skill.', revealed: false }] }], activeClueId: 'q', teams: [{ id: 'team', name: 'Teal Team', score: 0, members: ['River'] }] },
   card_battle: { kind: 'card_battle', nicknames: ['River', 'Otter'], cards: [{ id: 'card', scenario: 'A stressful day' }], index: 0, pitches: [{ nickname: 'Otter', text: 'Take a breath' }], votes: [], votesLocked: false, groupPoints: 0 },
@@ -89,26 +89,18 @@ test('participant actions use server nickname and only exact move fields; host/a
   assert.throws(() => contract.participantAction({ type: 'auction_bid', amount: 101 }, snapshot('values_auction')));
   assert.throws(() => contract.participantAction({ type: 'auction_bid', amount: 1.5 }, snapshot('values_auction')));
 });
-test('broadcast rejects wrong channel, stale revisions and unsafe state; same revision can carry a newer host status', () => {
-  const current = snapshot();
-  assert.equal(contract.applyBroadcast(current, { ...current, activityId: 'other', rev: 2 }), current);
-  assert.equal(contract.applyBroadcast(current, { ...current, rev: 0 }), current);
-  assert.equal(contract.applyBroadcast(current, current), current);
-  assert.equal(contract.applyBroadcast(current, { ...current, rev: 2 }).rev, 2);
-  assert.equal(contract.applyBroadcast(current, { ...current, status: 'review', updatedAt: '2026-10-17T12:00:01Z' }).status, 'review');
-  assert.throws(() => contract.applyBroadcast(current, { ...current, rev: 2, publicState: { ...states.card_battle, patientId: 'other' } }));
-});
 test('live-only patient session is required before any game request', async () => {
   for (const options of [{ mock: true }, { actor: { ...binding, actorType: 'staff' } }, { actor: null }]) {
     const h = apiHarness(options); await assert.rejects(h.bindActivitySession()); assert.equal(h.calls.length, 0);
   }
 });
-test('MASE two-part mobile bearer is not treated as a Supabase Auth JWT', async () => {
-  const h = apiHarness({ actor: { ...binding, token: 'syntheticMobilePayload.syntheticHmac' } });
-  await assert.rejects(h.bindActivitySession(), (err) => err.code === 'contract-unsupported');
-  await assert.rejects(h.loadActivityHome(binding));
-  assert.equal(h.calls.length, 0);
-  assert.match(h.activityError(new ApiError('Unsupported', 'contract-unsupported')), /token exchange or sign-in update/);
+test('existing two-part MASE patient access token reaches game and badge routes unchanged', async () => {
+  const h = apiHarness();
+  assert.equal((await h.bindActivitySession()).token, binding.token);
+  await h.loadActivityHome(binding);
+  await h.getActivity(binding, 'activity-1');
+  assert.equal(h.calls.length, 3);
+  assert.ok(h.calls.every((c) => c.token === binding.token));
 });
 test('exact patient game and approved badge paths use bearer without patient selectors or awards', async () => {
   const h = apiHarness(); const result = await h.loadActivityHome(binding);
@@ -189,65 +181,10 @@ test('game transport uses exact allowlist, omits ambient portal cookies and neve
   }
   assert.equal(calls.length, 3);
 });
-function realtimeHarness({ auth = async () => {}, configured = true } = {}) {
-  const calls = [], timers = new Map(), statuses = [], messages = [], channels = [];
-  const real = load('services/groupActivityRealtime.ts', {
-    '@supabase/supabase-js': { createClient: (_url, _key, options) => {
-      calls.push(['client', options]);
-      return {
-        channel: (name, options) => {
-          calls.push(['channel', name, options]);
-          const channel = {
-            on: (type, filter, cb) => { channel.message = cb; calls.push(['on', type, filter.event]); return channel; },
-            subscribe: (cb) => { channel.status = cb; return channel; },
-          };
-          channels.push(channel); return channel;
-        },
-        removeChannel: async () => { calls.push(['remove']); },
-        realtime: { setAuth: async (token) => { calls.push(['auth', token]); await auth(); }, disconnect: () => { calls.push(['disconnect']); } },
-      };
-    } },
-    '@/config/env': { config: { activityRealtimeUrl: configured ? 'https://fixture.invalid' : '', activityRealtimePublishableKey: 'synthetic-public-key' } },
-  }, { setTimeout: (fn, ms) => { const id = {}; timers.set(id, { fn, ms }); return id; }, clearTimeout: (id) => timers.delete(id) });
-  return { calls, channels, timers, statuses, messages,
-    start: (token = binding.token) => real.subscribeActivityBroadcast('activity-1', token, (v) => messages.push(v), (s) => statuses.push(s)) };
-}
-test('private realtime sets patient auth before channel subscription and cleans up', async () => {
-  const h = realtimeHarness(), stop = h.start(); await settle();
-  assert.deepEqual(h.calls.filter((c) => c[0] === 'auth'), [['auth', binding.token]]);
-  const channelCall = h.calls.find((c) => c[0] === 'channel');
-  assert.equal(channelCall[1], 'group-activity:activity-1'); assert.equal(channelCall[2].config.private, true);
-  assert.ok(h.calls.findIndex((c) => c[0] === 'auth') < h.calls.findIndex((c) => c[0] === 'channel'));
-  assert.deepEqual(h.calls.find((c) => c[0] === 'on'), ['on', 'broadcast', 'snapshot']);
-  assert.equal(h.calls[0][1].auth.persistSession, false); assert.equal(h.calls[0][1].auth.autoRefreshToken, false);
-  h.channels[0].status('SUBSCRIBED'); assert.match(h.statuses.at(-1), /Private live updates connected/);
-  h.channels[0].message({ payload: { rev: 2 } }); assert.equal(h.messages.length, 1);
-  stop(); h.channels[0].message({ payload: { rev: 3 } }); assert.equal(h.messages.length, 1);
-  assert.equal(h.calls.filter((c) => c[0] === 'remove').length, 1); assert.equal(h.timers.size, 0);
-});
-test('unapplied private migration falls back honestly and reconnects when realtime becomes available', async () => {
-  const h = realtimeHarness(), stop = h.start(); await settle();
-  h.channels[0].status('CHANNEL_ERROR');
-  assert.match(h.statuses.at(-1), /unavailable.*every 2 seconds/); assert.equal(h.timers.size, 1);
-  const [id, timer] = [...h.timers][0]; assert.equal(timer.ms, 30000); h.timers.delete(id); timer.fn(); await settle();
-  assert.equal(h.channels.length, 2);
-  h.channels[0].message({ payload: { rev: 5 } }); assert.equal(h.messages.length, 0);
-  h.channels[1].status('SUBSCRIBED'); assert.match(h.statuses.at(-1), /connected/);
-  h.channels[1].message({ payload: { rev: 6 } }); assert.equal(h.messages.length, 1);
-  stop(); assert.equal(h.timers.size, 0);
-});
-test('no anonymous subscription after missing config, missing token, auth failure, or cleanup during setAuth', async () => {
-  for (const [h, token] of [[realtimeHarness({ configured: false }), binding.token], [realtimeHarness(), '']]) {
-    h.start(token); await settle();
-    assert.equal(h.channels.length, 0);
+test('mobile games have no Supabase client, realtime subscription, or realtime configuration', () => {
+  for (const file of ['hooks/useGroupActivities.ts', 'services/groupActivityApi.ts', 'config/env.ts']) {
+    assert.doesNotMatch(readFileSync(resolve(root, file), 'utf8'), /createClient|subscribeActivityBroadcast|setAuth|activityRealtime|EXPO_PUBLIC_.*SUPABASE/);
   }
-  const failed = realtimeHarness({ auth: async () => { throw Error('Private'); } });
-  const stopFailed = failed.start(); await settle(); assert.equal(failed.channels.length, 0); assert.equal(failed.timers.size, 1);
-  stopFailed(); assert.equal(failed.timers.size, 0);
-  let finish;
-  const pending = realtimeHarness({ auth: () => new Promise((r) => { finish = r; }) });
-  const stop = pending.start(); stop(); finish(); await settle();
-  assert.equal(pending.channels.length, 0); assert.equal(pending.timers.size, 0);
 });
 test('live routes select existing live workflows; games have patient guard and no persisted state', () => {
   for (const [file, feature, live] of [['intake', 'intake', 'LiveIntakeScreen'], ['take-home', 'takehome', 'LiveTakeHomeScreen']]) {
@@ -257,14 +194,14 @@ test('live routes select existing live workflows; games have patient guard and n
   }
   const route = readFileSync(resolve(root, 'app/group-activity.tsx'), 'utf8');
   assert.match(route, /role !== 'patient'/); assert.match(route, /!hasSession/); assert.match(route, /config.isMockMode/);
-  for (const file of ['hooks/useGroupActivities.ts', 'services/groupActivityApi.ts', 'services/groupActivityRealtime.ts']) {
+  for (const file of ['hooks/useGroupActivities.ts', 'services/groupActivityApi.ts']) {
     assert.doesNotMatch(readFileSync(resolve(root, file), 'utf8'), /AsyncStorage|SecureStore|localStorage|console\.log/);
   }
 });
 
-function hookHarness({ join, send, get } = {}) {
-  let cursor = 0, focus, state, session, poll, broadcast, joins = 0, posts = 0, removed = 0, owner = binding;
-  const tokens = [];
+function hookHarness({ join, send, get, badges } = {}) {
+  let cursor = 0, focus, state, session, poll, interval, joins = 0, posts = 0, owner = binding, badgeReads = 0;
+  const tokens = [], badgeTokens = [];
   const appState = { currentState: 'active', addEventListener: (_event, fn) => { state = fn; return { remove() {} }; } };
   const slots = [];
   const slot = (init) => { const i = cursor++; if (!(i in slots)) slots[i] = init(); return slots[i]; };
@@ -278,22 +215,22 @@ function hookHarness({ join, send, get } = {}) {
     'react-native': { AppState: appState },
     '@/services/session': { subscribeToSession: (fn) => { session = fn; return () => {}; } },
     '@/services/groupActivityContract': contract,
-    '@/services/groupActivityRealtime': { subscribeActivityBroadcast: (_id, token, fn, status) => { tokens.push(token); broadcast = fn; status('Private broadcast unavailable · polling active'); return () => { removed++; }; } },
     '@/services/groupActivityApi': {
       bindActivitySession: async () => owner, activityError: () => 'Not confirmed',
       isRetryableActivityReadError: (err) => err instanceof ApiError && (['network', 'timeout'].includes(err.code) || err.status >= 500),
       isActivityAuthorizationError: (err) => err instanceof ApiError && [401, 403].includes(err.status),
       loadActivityHome: async () => ({ home, badgeError: null }),
-      getActivity: async () => get ? get() : snapshot('card_battle', { rev: 2 }),
+      getApprovedBadges: async (owner) => { badgeReads++; badgeTokens.push(owner.token); return badges ? badges() : approved; },
+      getActivity: async (owner) => { tokens.push(owner.token); return get ? get() : snapshot('card_battle', { rev: 2 }); },
       joinActivity: async () => { joins++; return join ? join() : snapshot(); },
       sendActivityAction: async () => { posts++; return send ? send() : snapshot('card_battle', { rev: 3 }); },
     },
-  }, { setInterval: (fn) => { poll = fn; return 1; }, clearInterval() {} });
+  }, { setInterval: (fn, ms) => { poll = fn; interval = ms; return 1; }, clearInterval() {} });
   const render = () => { cursor = 0; return hook.useGroupActivities(); };
   render();
   return { render, mount: () => focus(), state: (v) => { appState.currentState = v; state(v); },
-    logout: () => session(false), session: (next) => { owner = next; session(true); }, poll: () => poll(), tokens,
-    broadcast: (value) => broadcast(value), get joins() { return joins; }, get posts() { return posts; }, get removed() { return removed; } };
+    logout: () => session(false), session: (next) => { owner = next; session(true); }, poll: () => poll(), tokens, badgeTokens,
+    get interval() { return interval; }, get badgeReads() { return badgeReads; }, get joins() { return joins; }, get posts() { return posts; } };
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 test('hook suppresses duplicate joins and moves, clears on logout and ignores late mutation responses', async () => {
@@ -306,7 +243,7 @@ test('hook suppresses duplicate joins and moves, clears on logout and ignores la
   assert.equal(h.posts, 1);
   h.logout(); finish(snapshot('card_battle', { rev: 3 })); await pending;
   assert.equal(h.render().activity, null); assert.equal(h.render().home, null);
-  assert.ok(h.removed > 0);
+  const reads = h.badgeReads; h.poll(); await settle(); assert.equal(h.badgeReads, reads);
   let finishJoin;
   const j = hookHarness({ join: () => new Promise((resolve) => { finishJoin = resolve; }) });
   j.mount(); await settle();
@@ -325,37 +262,76 @@ test('background clears private view state and resumes via authorized GET, never
   assert.equal(h.posts, 1); assert.equal(h.render().busy, false);
   assert.equal(h.render().activity.rev, 2);
 });
-test('private broadcasts are validated hints; rendered revision comes only from authenticated GET', async () => {
-  const h = hookHarness(); h.mount(); await settle(); await h.render().join('ABC123', 'River');
-  h.broadcast(snapshot('card_battle', { rev: 999 })); await settle();
-  assert.equal(h.render().activity.rev, 2);
-  h.broadcast(snapshot('card_battle', { rev: 1000, publicState: { ...states.card_battle, email: 'unsafe' } })); await settle();
-  assert.equal(h.render().activity.rev, 2);
-  assert.match(h.render().realtimeStatus, /Unsafe live update ignored/);
+test('two-second approved badge polling runs before joining and after leaving; empty awards replace stale awards', async () => {
+  const h = hookHarness({ badges: () => ({ badges: [], activityPoints: 0 }) });
+  h.mount(); await settle(); assert.equal(h.interval, 2000);
+  h.poll(); await settle(); assert.equal(h.badgeReads, 1);
+  assert.equal(h.render().home.badges.length, 0); assert.equal(h.render().home.activityPoints, 0);
+  await h.render().join('ABC123', 'River'); h.poll(); await settle();
+  assert.equal(h.tokens.length, 1); assert.equal(h.badgeReads, 2);
+  h.render().leave(); await settle(); h.poll(); await settle();
+  assert.equal(h.tokens.length, 1); assert.equal(h.badgeReads, 3);
 });
-test('two-second fallback polls while private realtime is unavailable and after transient GET failure', async () => {
+test('two-second polling continues game and badge reads after transient GET failure', async () => {
   let reads = 0;
   const h = hookHarness({ get: () => { if (++reads === 1) throw new ApiError('Offline', 'network'); return snapshot('card_battle', { rev: 4 }); } });
   h.mount(); await settle(); await h.render().join('ABC123', 'River');
-  h.poll(); await settle(); assert.equal(h.render().activity.rev, 1); assert.match(h.render().realtimeStatus, /retrying every 2 seconds/);
+  h.poll(); await settle(); assert.equal(h.render().activity.rev, 1); assert.match(h.render().pollingStatus, /retrying every 2 seconds/);
   h.poll(); await settle(); assert.equal(h.render().activity.rev, 4); assert.equal(h.render().error, null);
   assert.equal(h.posts, 0); assert.equal(h.joins, 1);
+  assert.equal(h.badgeReads, 2); assert.ok(h.badgeTokens.every((t) => t === binding.token));
   assert.match(readFileSync(resolve(root, 'hooks/useGroupActivities.ts'), 'utf8'), /}, 2000\)/);
 });
-test('rejected patient access clears game data and removes private channel without replaying a mutation', async () => {
+test('temporary badge failure retains confirmed awards while game polling succeeds, then recovers', async () => {
+  let reads = 0;
+  const h = hookHarness({ badges: () => {
+    if (++reads === 1) throw new ApiError('Offline', 'network');
+    return { badges: [], activityPoints: 0 };
+  } });
+  h.mount(); await settle(); await h.render().join('ABC123', 'River');
+  h.poll(); await settle();
+  assert.equal(h.render().activity.rev, 2);
+  assert.equal(h.render().home.activityPoints, 10); assert.ok(h.render().badgeError);
+  h.poll(); await settle();
+  assert.equal(h.render().home.activityPoints, 0); assert.equal(h.render().badgeError, null);
+  assert.equal(h.posts, 0);
+});
+test('badge 401/403 clears both views even when the game GET succeeds', async () => {
+  for (const status of [401, 403]) {
+    const h = hookHarness({ badges: () => { throw new ApiError('Denied', 'unauthenticated', status); } });
+    h.mount(); await settle(); await h.render().join('ABC123', 'River');
+    h.poll(); await settle();
+    assert.equal(h.render().activity, null); assert.equal(h.render().home, null);
+    const reads = h.badgeReads; h.poll(); await settle(); assert.equal(h.badgeReads, reads);
+  }
+});
+test('slow poll batches do not overlap, and background invalidates late game and badge replies', async () => {
+  let finishGame, finishBadges;
+  const h = hookHarness({
+    get: () => new Promise((resolve) => { finishGame = resolve; }),
+    badges: () => new Promise((resolve) => { finishBadges = resolve; }),
+  });
+  h.mount(); await settle(); await h.render().join('ABC123', 'River');
+  h.poll(); h.poll(); await settle();
+  assert.equal(h.badgeReads, 1); assert.equal(h.tokens.length, 1);
+  h.state('background'); h.poll(); assert.equal(h.badgeReads, 1);
+  finishGame(snapshot('card_battle', { rev: 8 })); finishBadges(approved); await settle();
+  assert.equal(h.render().activity, null); assert.equal(h.render().home, null);
+});
+test('rejected patient access clears game and badge data and stops polling without replaying a mutation', async () => {
   for (const status of [401, 403]) {
     const h = hookHarness({ get: () => { throw new ApiError('Denied', 'unauthenticated', status); } });
     h.mount(); await settle(); await h.render().join('ABC123', 'River');
-    h.poll(); await settle(); assert.equal(h.render().activity, null); assert.equal(h.render().home, null); assert.ok(h.removed);
-    h.poll(); await settle(); assert.equal(h.posts, 0); assert.equal(h.joins, 1);
+    h.poll(); await settle(); assert.equal(h.render().activity, null); assert.equal(h.render().home, null);
+    const reads = h.badgeReads; h.poll(); await settle(); assert.equal(h.badgeReads, reads); assert.equal(h.posts, 0); assert.equal(h.joins, 1);
   }
 });
-test('rotating patient tokens reauthorize private realtime; another patient cannot inherit the activity', async () => {
+test('rotating patient tokens reauthorize GET polling; another patient cannot inherit the activity', async () => {
   const h = hookHarness(); h.mount(); await settle(); await h.render().join('ABC123', 'River');
-  assert.equal(h.tokens.at(-1), binding.token);
-  const rotated = 'syntheticHeader.rotatedPayload.syntheticSignature';
+  h.poll(); await settle(); assert.equal(h.tokens.at(-1), binding.token);
+  const rotated = 'rotatedPayload.syntheticSignature';
   h.session({ ...binding, token: rotated }); assert.equal(h.render().activity, null);
-  await settle(); assert.equal(h.tokens.at(-1), rotated); assert.ok(h.render().activity);
-  h.session({ ...binding, actorId: 'different-synthetic-patient', token: 'syntheticHeader.anotherPayload.syntheticSignature' }); await settle();
+  await settle(); h.poll(); await settle(); assert.equal(h.tokens.at(-1), rotated); assert.equal(h.badgeTokens.at(-1), rotated); assert.ok(h.render().activity);
+  h.session({ ...binding, actorId: 'different-synthetic-patient', token: 'anotherPayload.syntheticSignature' }); await settle();
   assert.equal(h.render().activity, null); assert.equal(h.tokens.at(-1), rotated); assert.equal(h.joins, 1);
 });

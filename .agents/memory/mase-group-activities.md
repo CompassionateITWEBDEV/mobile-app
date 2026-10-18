@@ -20,11 +20,14 @@ Test live group activities only with mock patients in the SRC-TEST EMR org.
 **How to apply:** Require verified test-tenant access before live interactions;
 do not use real patient accounts or another organization to unblock testing.
 
-Use the existing EMR Supabase project for group realtime. Do not create another
-project or relax private-channel authentication to bypass a missing migration.
+Use the existing MASE mobile patient access token for game and approved badge
+requests. Poll both authenticated GET feeds every two seconds; do not subscribe
+to Supabase realtime or introduce another login.
 
-**Why:** The user specified the existing project and private, patient-authenticated
-broadcasts, with polling until the owner applies the required migration.
+**Why:** The user replaced the earlier Supabase-token contract with merged EMR
+support for MASE mobile patient access tokens. These tokens cannot authorize
+Supabase realtime; staff and refresh tokens must be rejected by EMR.
 
-**How to apply:** Keep authenticated polling available when private realtime
-cannot connect; leave migration approval and application to the EMR owner.
+**How to apply:** Send the existing access token as Bearer with no cookies,
+patient selectors or auth fallback. Do not publish. The owner-supplied EMR test
+URL uses production data, so its name does not make other organizations safe.

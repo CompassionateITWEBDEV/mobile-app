@@ -519,7 +519,7 @@ export class HttpMASEApi implements MASEApi {
         !['join', 'badges'].includes(path.slice(root.length + 1)) && ['GET', 'POST'].includes(method));
     if (!valid) return Promise.reject(new MASEApiError('Invalid group activity route.', 'invalid-response'));
     // Never let an unrelated browser portal cookie select a different patient.
-    // The patient Supabase bearer is the only identity for these portal routes.
+    // The MASE mobile patient access bearer is the only identity for these requests.
     // Never replay mutations, refresh auth implicitly, or erase the mobile session.
     return this.request(path, { ...init, credentials: 'omit', cache: 'no-store' }, false, expectedAccessToken);
   };

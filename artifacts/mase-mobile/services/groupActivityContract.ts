@@ -149,10 +149,3 @@ export function participantAction(value: ParticipantAction, current: PublicActiv
   }
   throw Error('That move is not available. Refresh the activity.');
 }
-export function applyBroadcast(current: PublicActivitySnapshot, payload: unknown): PublicActivitySnapshot {
-  const p = record(payload);
-  const rev = integer(p.rev);
-  if (p.activityId !== current.activityId || rev < current.rev ||
-      (rev === current.rev && Date.parse(date(p.updatedAt)) <= Date.parse(current.updatedAt))) return current;
-  return parseActivity({ ...current, status: p.status, rev: p.rev, updatedAt: p.updatedAt, publicState: p.publicState });
-}

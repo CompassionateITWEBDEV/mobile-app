@@ -11,11 +11,8 @@ export async function bindActivitySession(): Promise<SessionBinding> {
   if (config.isMockMode) throw Error('Group activities require a live EMR session.');
   const binding = await bindSession();
   if (binding.actorType !== 'patient') throw Error('Group activities are for patients only.');
-  // Compatibility check only, NOT JWT validation or authorization. The EMR
-  // validates Supabase Auth; MASE's two-part mobile HMAC token is not that JWT.
-  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(binding.token)) {
-    throw new MASEApiError('A Supabase patient access token is required for group activities.', 'contract-unsupported');
-  }
+  // Use the existing mobile access token unchanged. EMR validates its signature,
+  // access-token type, patient ownership and organization; shape is not authority.
   return binding;
 }
 export async function assertActivitySession(binding: SessionBinding) {
@@ -38,7 +35,6 @@ const pathFor = (activityId: string) => {
 };
 export function activityError(error: unknown): string {
   if (error instanceof MASEApiError) {
-    if (error.code === 'contract-unsupported') return 'Group activities require a Supabase patient access token. This mobile sign-in has not provided a compatible token. An EMR-supported token exchange or sign-in update is needed; cookies are not used.';
     if (error.status === 401) return 'Your patient access token is invalid, expired, or not linked to an active portal account. Sign in again; no join or move was automatically retried.';
     if (error.status === 403) return 'MASE has not authorized this patient for that activity. Check your portal account, organization and group roster with your clinic. Counselor controls are not available here.';
     if (error.status === 409) return 'MASE could not accept that join or move. The nickname may already be in use or the activity may have changed. Refresh and choose again; it was not automatically retried.';
@@ -62,7 +58,7 @@ export async function loadActivityHome(binding: SessionBinding): Promise<{ home:
   // Identity comes only from the bearer. Never call the counselor chart endpoint
   // or send a patient selector. This feed contains counselor-approved awards only.
   try {
-    const awards = parseApprovedBadges(await request(binding, `${ROOT}/badges`));
+    const awards = await getApprovedBadges(binding);
     home.badges = awards.badges;
     home.activityPoints = awards.activityPoints;
   } catch (error) {
@@ -71,6 +67,9 @@ export async function loadActivityHome(binding: SessionBinding): Promise<{ home:
     badgeError = 'The approved-badges feed could not be refreshed. Any badges shown are confirmed awards from your patient activity feed, not new or pending awards.';
   }
   return { home, badgeError };
+}
+export async function getApprovedBadges(binding: SessionBinding) {
+  return parseApprovedBadges(await request(binding, `${ROOT}/badges`));
 }
 export async function getActivity(binding: SessionBinding, activityId: string): Promise<PublicActivitySnapshot> {
   const activity = parseActivity(record(await request(binding, pathFor(activityId))).activity);
