@@ -12,14 +12,18 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const { signIn } = useApp();
   const submit = async () => {
     setLoading(true);
+    setErrorMessage('');
     try {
       await signIn(actorType, email, password);
       router.replace('/');
     } catch (error) {
-      Alert.alert('Unable to sign in', error instanceof Error ? error.message : 'MASE rejected the sign-in request.');
+      const message = error instanceof Error ? error.message : 'MASE rejected the sign-in request.';
+      setErrorMessage(message);
+      Alert.alert('Unable to sign in', message);
     } finally {
       setLoading(false);
     }
@@ -34,6 +38,7 @@ export default function SignInScreen() {
       </View>
       <TextInput autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="Email" placeholderTextColor={colors.mutedForeground} style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]} />
       <TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor={colors.mutedForeground} style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]} />
+      {errorMessage ? <Text style={[styles.error, { color: colors.destructive }]}>{errorMessage}</Text> : null}
       <ActionButton label="Sign in securely" loading={loading} disabled={!email.trim() || !password} onPress={() => void submit()} />
     </ScreenShell>
   );
@@ -44,4 +49,5 @@ const styles = StyleSheet.create({
   switcher: { flexDirection: 'row', gap: 8 },
   role: { borderRadius: 12, padding: 12, fontFamily: 'Inter_700Bold', fontSize: 12 },
   input: { borderWidth: 1, borderRadius: 14, padding: 15, fontFamily: 'Inter_400Regular', fontSize: 15 },
+  error: { fontFamily: 'Inter_500Medium', fontSize: 14 },
 });

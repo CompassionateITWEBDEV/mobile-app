@@ -45,7 +45,7 @@ export default function BioPsychoSocialScreen() {
   if (role !== 'patient') {
     return <Unavailable title="Not available" body="This workflow is only available to patients." onDone={() => router.replace('/')} />;
   }
-  
+
   if (bioPsychoSocialStatus === 'loading' || draft === null) {
     return (
       <View style={[styles.loading, { backgroundColor: colors.background }]}>

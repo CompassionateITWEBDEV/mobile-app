@@ -71,7 +71,7 @@ function PatientHome({ router, appointment, checkInStatus, takeHomeAvailable, in
         ) : null}
          {featureEnabled('intake') ? <FeatureCard icon="edit-3" title="Bio-Psycho-Social assessment" description="Save a private draft about your life, health, culture, mood, and coping." tint="coral" onPress={() => router.push('/intake')} badge="Draft" /> : null}
          {!live ? <FeatureCard icon="package" title="Take-home" description={takeHomeAvailable ? 'Your verification is ready to begin.' : 'No verification currently available.'} tint="coral" onPress={() => router.push('/take-home')} badge={takeHomeAvailable ? 'Available' : undefined} /> : null}
-         {live && featureEnabled('takehome') ? <FeatureCard icon="package" title="Take-home dose" description="Verify a take-home dose with MASE." tint="coral" onPress={() => router.push('/take-home')} /> : null}
+         {live && featureEnabled('takehome') ? <FeatureCard icon="package" title="Take-home" description="Verify a take-home dose with MASE." tint="coral" onPress={() => router.push('/take-home')} /> : null}
          {live ? <FeatureCard icon="users" title="Group activities" description="Join your counselor’s activity with a nickname, in person or during telehealth." tint="primary" onPress={() => router.push('/group-activity' as Href)} /> : null}
          {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the MASE voice assistant. Not for emergencies." tint="navy" onPress={() => router.push('/eva' as Href)} /> : null}
          {appointment?.telehealthAvailable && featureEnabled('telehealth') ? <FeatureCard icon="video" title="Telehealth" description="Open your assigned MASE visit." tint="navy" onPress={() => router.push({ pathname: '/telehealth', params: { appointmentId: appointment.id } })} /> : null}
@@ -93,8 +93,10 @@ function StaffHome({ router, fieldVisitCount, deviceCount, colors, live }: { rou
         {featureEnabled('evv') ? <FeatureCard icon="map-pin" title="Field visits" description={`${fieldVisitCount} assigned visit${fieldVisitCount === 1 ? '' : 's'} from MASE.`} onPress={() => router.push('/field-visits')} /> : null}
         {live && featureEnabled('staffTimeClock') ? <FeatureCard icon="clock" title="Time clock" description="Clock in, manage breaks, and review your punches." onPress={() => router.push('/time-clock' as Href)} /> : null}
         {featureEnabled('devices') ? <FeatureCard icon="radio" title="Smart glasses" description={live ? 'View device registrations and connection status from MASE EMR.' : `${deviceCount} preview wearable${deviceCount === 1 ? '' : 's'}.`} tint="navy" onPress={() => router.push('/devices')} /> : null}
+        {featureEnabled('messages') ? <FeatureCard icon="message-circle" title="Messages" description="Secure conversations with patients and your care team." onPress={() => router.push('/messages')} /> : null}
+        {featureEnabled('alerts') ? <FeatureCard icon="bell" title="Alerts" description="Care alerts and operational alerts from MASE." tint="coral" onPress={() => router.push('/notifications')} /> : null}
+        {featureEnabled('telehealth') ? <FeatureCard icon="video" title="Telehealth" description="Join an authorized MASE visit." tint="navy" onPress={() => router.push('/telehealth')} /> : null}
          {live && featureEnabled('consents') ? <FeatureCard icon="phone-call" title="Eva" description="Call the staff Eva line. Not for emergencies." tint="primary" onPress={() => router.push('/eva' as Href)} /> : null}
-         {!live ? <FeatureCard icon="video" title="Telehealth" description="Launch your authorized MASE session." tint="coral" onPress={() => router.push('/telehealth')} /> : null}
       </View>
     </>
   );
